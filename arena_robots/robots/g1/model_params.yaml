@@ -5,7 +5,6 @@ z_offset: 0.79
 mass:
   base_kg: 34.39
 sensors:
-  # order = assembly defaults render order (order-sensitive test!)
   - name: head_camera_info
     type: camera_info
     topic: ${namespace}/head_camera/camera_info
@@ -37,7 +36,6 @@ control:
   controllers:
     - joint_state_broadcaster
     - joint_group_position_controller
-  # No CHAMP for bipeds yet; the JTC holds the standing pose.
-  # Walking sidecar (future bipedal CHAMP) is a follow-up.
+
   cmd_vel_topic: cmd_vel_stamped
   odom_topic: odom
