@@ -1,0 +1,18 @@
+# Nav2 overlay for following people (robot.mobile.params_overlay:=follow_dynamic_rpp).
+# The local costmap's spatio-temporal voxel layer keeps marked voxels for voxel_decay seconds;
+# at the default 15 s a walking pedestrian leaves a trail of phantom obstacles that the follower
+# must drive through, and the controller aborts with "collision ahead". 1 s keeps a person's
+# current footprint marked while their trail fades quickly.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      voxel_layer:
+        voxel_decay: 1.0
+
+substitutions:
+  controller_plugins_dict:
+    FollowPath:
+      use_velocity_scaled_lookahead_dist: true
+      lookahead_time: 1.5
+      min_lookahead_dist: 0.3
+      max_lookahead_dist: 3.0
