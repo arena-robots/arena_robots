@@ -20,6 +20,32 @@ def _load_goto_pose_drl() -> type:
     return GotoPoseHandlerDrl
 
 
+def detector_package(name: str) -> str:
+    """The ROS package of robot.mobile.detector:=<name>."""
+    return f"arena_detectors_{name}"
+
+
+def load_detector(name: str) -> tuple[str, dict]:
+    """Install prefix and detector.yaml of robot.mobile.detector:=<name>."""
+    import yaml  # noqa: PLC0415
+
+    package = detector_package(name)
+    try:
+        prefix = get_package_prefix(package)
+    except PackageNotFoundError as exc:
+        raise RuntimeError(f"robot.mobile.detector:={name} needs the ROS package {package}, see arena_planners/README.md") from exc
+    with open(f"{prefix}/share/{package}/detector.yaml") as fh:
+        return prefix, yaml.safe_load(fh)
+
+
+def detector_sensor(sensors: list[SensorSpec], wanted: str, detector: str) -> SensorSpec:
+    """The robot's first sensor of the type the detector reads."""
+    for sensor in sensors:
+        if str(sensor.type) == wanted:
+            return sensor
+    raise ValueError(f"robot.mobile.detector:={detector} reads a {wanted!r} sensor, the robot has {sorted(str(s.type) for s in sensors)}")
+
+
 # mobile section sub-block of caps.yaml consumed by this bringup (key: "drl"):
 #
 #   drl:
@@ -127,28 +153,20 @@ class DrlBringup(Bringup):
             )
         ]
 
-    def perception_action(self, *, use_sim_time: bool, sensors: list[SensorSpec]) -> Action:
-        """robot.mobile.peds:=perceived: the DR-SPAAM detector and the perception node of this robot, which together publish <namespace>/perceived_peds."""
-        try:
-            prefix = get_package_prefix("arena_detectors_dr_spaam")
-        except PackageNotFoundError as exc:
-            raise RuntimeError("robot.mobile.peds:=perceived needs arena_detectors_dr_spaam, see arena_planners/detectors/dr_spaam/README.md") from exc
-        scan_topic = ""
-        for sensor in sensors:
-            if str(sensor.type) == "laserscan":
-                scan_topic = resolve_topic(sensor, str(self.namespace))
-                break
-        if not scan_topic:
-            raise ValueError(f"robot.mobile.peds:=perceived needs a 2D lidar, robot {self.robot.name!r} has none")
+    def perception_action(self, *, use_sim_time: bool, sensors: list[SensorSpec], detector: str) -> Action:
+        """robot.mobile.peds:=perceived: the detector and the perception node of this robot, which together publish <namespace>/perceived_peds."""
+        prefix, manifest = load_detector(detector)
+        package = detector_package(detector)
         launch_file = PathJoinSubstitution([FindPackageShare("arena_robots"), "launch", "adapters", "mobile", "drl_perception.launch.py"])
         return IncludeLaunchDescription(
             PythonLaunchDescriptionSource(launch_file),
             launch_arguments={
                 "namespace": self.namespace,
                 "use_sim_time": str(use_sim_time).lower(),
+                "detector": detector,
                 # The detector runs its package venv's python directly: `ros2 run <pkg>` clears PYTHONPATH, which hides rclpy.
-                "detector_python": f"{prefix}/lib/arena_detectors_dr_spaam/venv/bin/python",
-                "detector_script": f"{prefix}/share/arena_detectors_dr_spaam/detector_node.py",
-                "scan_topic": scan_topic,
+                "detector_python": f"{prefix}/lib/{package}/venv/bin/python",
+                "detector_script": f"{prefix}/share/{package}/{manifest['script']}",
+                "input_topic": resolve_topic(detector_sensor(sensors, manifest["sensor"], detector), str(self.namespace)),
             }.items(),
         )
