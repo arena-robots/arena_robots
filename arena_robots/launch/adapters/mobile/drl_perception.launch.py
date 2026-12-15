@@ -1,5 +1,7 @@
 """drl adapter with robot.mobile.peds:=perceived: the person detector and the perception node, which publish perceived_peds."""
 
+import json
+
 from arena_rclpy_mixins.launch_argument import LaunchArgument
 from launch import LaunchContext, LaunchDescription
 from launch.actions import OpaqueFunction
@@ -15,20 +17,21 @@ def generate_launch_description() -> LaunchDescription:
     detector = LaunchArgument("detector", description="Name of the detector, robot.mobile.detector.")
     detector_python = LaunchArgument("detector_python", description="Python of the detector package's venv.")
     detector_script = LaunchArgument("detector_script", description="The detector's node script.")
-    input_topic = LaunchArgument("input_topic", description="Topic of the robot sensor the detector reads.")
+    detector_inputs_json = LaunchArgument("detector_inputs_json", description="JSON object of the detector's input topic parameters, e.g. input_topic.")
 
     def _setup(context: LaunchContext, *args: object, **kwargs: object) -> list[Node]:
         ns = namespace.substitution.perform(context)
         sim_time = use_sim_time.substitution.perform(context).lower() in ("true", "1", "yes")
+        inputs = json.loads(detector_inputs_json.substitution.perform(context))
 
-        # Every detector reads input_topic and publishes people_detections, which the perception node reads.
+        # Every detector reads its input topics and publishes people_detections, which the perception node reads.
         detector_node = Node(
             executable=detector_python.substitution.perform(context),
             arguments=[detector_script.substitution.perform(context)],
             name=detector.substitution.perform(context),
             namespace=ns,
             output="log",
-            parameters=[{"use_sim_time": sim_time}, {"input_topic": input_topic.substitution.perform(context)}],
+            parameters=[{"use_sim_time": sim_time}, inputs],
         )
         perception_node = Node(
             package="arena_planners",

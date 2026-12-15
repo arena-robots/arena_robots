@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import ClassVar
 
 from ament_index_python.packages import PackageNotFoundError, get_package_prefix
@@ -44,6 +45,23 @@ def detector_sensor(sensors: list[SensorSpec], wanted: str, detector: str) -> Se
         if str(sensor.type) == wanted:
             return sensor
     raise ValueError(f"robot.mobile.detector:={detector} reads a {wanted!r} sensor, the robot has {sorted(str(s.type) for s in sensors)}")
+
+
+def same_sensor_output(sensors: list[SensorSpec], sensor: SensorSpec, wanted: str, detector: str) -> SensorSpec:
+    """The output of type wanted of the same device as sensor, e.g. the point cloud of a camera."""
+    for other in sensors:
+        if other.sensor is not None and other.sensor == sensor.sensor and str(other.type) == wanted:
+            return other
+    raise ValueError(f"robot.mobile.detector:={detector} needs the {wanted!r} output of sensor {sensor.name!r}, which it does not have")
+
+
+def detector_inputs(sensors: list[SensorSpec], manifest: dict, detector: str, namespace: str) -> dict[str, str]:
+    """The detector's input topic parameters: its sensor's topic, plus other outputs of that sensor (detector.yaml same_sensor)."""
+    sensor = detector_sensor(sensors, manifest["sensor"], detector)
+    inputs = {"input_topic": resolve_topic(sensor, namespace)}
+    for param, wanted in manifest.get("same_sensor", {}).items():
+        inputs[param] = resolve_topic(same_sensor_output(sensors, sensor, wanted, detector), namespace)
+    return inputs
 
 
 # mobile section sub-block of caps.yaml consumed by this bringup (key: "drl"):
@@ -167,6 +185,6 @@ class DrlBringup(Bringup):
                 # The detector runs its package venv's python directly: `ros2 run <pkg>` clears PYTHONPATH, which hides rclpy.
                 "detector_python": f"{prefix}/lib/{package}/venv/bin/python",
                 "detector_script": f"{prefix}/share/{package}/{manifest['script']}",
-                "input_topic": resolve_topic(detector_sensor(sensors, manifest["sensor"], detector), str(self.namespace)),
+                "detector_inputs_json": json.dumps(detector_inputs(sensors, manifest, detector, str(self.namespace))),
             }.items(),
         )

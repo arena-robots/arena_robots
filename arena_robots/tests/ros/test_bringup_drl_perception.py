@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from arena_robots.bringup.mobile.drl import DrlBringup, detector_sensor, load_detector
+from arena_robots.bringup.mobile.drl import DrlBringup, detector_inputs, detector_sensor, load_detector, same_sensor_output
 from arena_robots.Robot import RobotView
 from arena_robots.Sensor import SensorSpec
 
@@ -28,6 +29,14 @@ def _lidar() -> list[SensorSpec]:
     return [
         SensorSpec(name="camera", type="image", topic="${namespace}/camera/image", frame="camera"),
         SensorSpec(name="lidar", type="laserscan", topic="${namespace}/lidar", frame="lidar_link"),
+    ]
+
+
+def _oakd() -> list[SensorSpec]:
+    return [
+        SensorSpec(name="lidar", type="laserscan", topic="${namespace}/lidar", frame="lidar_link", sensor="lidar"),
+        SensorSpec(name="top_image", type="image", topic="${namespace}/top/image", frame="top_rgb_camera_frame", sensor="top"),
+        SensorSpec(name="top_points", type="pointcloud", topic="${namespace}/top/points", frame="top_rgb_camera_frame", sensor="top"),
     ]
 
 
@@ -54,6 +63,29 @@ def test_robot_without_the_detectors_sensor_is_rejected():
         detector_sensor(sensors, "laserscan", "dr_spaam")
 
 
+def test_a_camera_detector_gets_the_point_cloud_of_the_same_camera():
+    sensors = _oakd()
+    camera = detector_sensor(sensors, "image", "rtdetr")
+
+    assert same_sensor_output(sensors, camera, "pointcloud", "rtdetr").name == "top_points"
+
+
+def test_a_camera_without_a_point_cloud_is_rejected():
+    sensors = [s for s in _oakd() if s.name != "top_points"]
+    camera = detector_sensor(sensors, "image", "rtdetr")
+
+    with pytest.raises(ValueError, match="pointcloud"):
+        same_sensor_output(sensors, camera, "pointcloud", "rtdetr")
+
+
+def test_camera_detector_inputs_are_the_image_and_points_of_one_camera():
+    manifest = {"sensor": "image", "same_sensor": {"points_topic": "pointcloud"}}
+
+    inputs = detector_inputs(_oakd(), manifest, "rtdetr", NS)
+
+    assert inputs == {"input_topic": f"{NS}/top/image", "points_topic": f"{NS}/top/points"}
+
+
 def test_perception_action_includes_the_perception_launch_with_the_detector_and_its_sensor():
     _dr_spaam()
 
@@ -65,4 +97,4 @@ def test_perception_action_includes_the_perception_launch_with_the_detector_and_
     assert args["detector"] == "dr_spaam"
     assert args["detector_python"].endswith("arena_detectors_dr_spaam/venv/bin/python")
     assert args["detector_script"].endswith("arena_detectors_dr_spaam/detector_node.py")
-    assert args["input_topic"] == f"{NS}/lidar"
+    assert json.loads(args["detector_inputs_json"]) == {"input_topic": f"{NS}/lidar"}
