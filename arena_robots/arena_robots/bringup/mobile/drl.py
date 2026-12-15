@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from ament_index_python.packages import PackageNotFoundError, get_package_prefix
 from launch import Action
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
 
 from arena_robots.bringup import Bringup, BringupMeta
+from arena_robots.Sensor import SensorSpec, resolve_topic
 from arena_robots.task_kinds import TaskKind
 
 
@@ -122,3 +126,29 @@ class DrlBringup(Bringup):
                 }.items(),
             )
         ]
+
+    def perception_action(self, *, use_sim_time: bool, sensors: list[SensorSpec]) -> Action:
+        """robot.mobile.peds:=perceived: the DR-SPAAM detector and the perception node of this robot, which together publish <namespace>/perceived_peds."""
+        try:
+            prefix = get_package_prefix("arena_detectors_dr_spaam")
+        except PackageNotFoundError as exc:
+            raise RuntimeError("robot.mobile.peds:=perceived needs arena_detectors_dr_spaam, see arena_planners/detectors/dr_spaam/README.md") from exc
+        scan_topic = ""
+        for sensor in sensors:
+            if str(sensor.type) == "laserscan":
+                scan_topic = resolve_topic(sensor, str(self.namespace))
+                break
+        if not scan_topic:
+            raise ValueError(f"robot.mobile.peds:=perceived needs a 2D lidar, robot {self.robot.name!r} has none")
+        launch_file = PathJoinSubstitution([FindPackageShare("arena_robots"), "launch", "adapters", "mobile", "drl_perception.launch.py"])
+        return IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(launch_file),
+            launch_arguments={
+                "namespace": self.namespace,
+                "use_sim_time": str(use_sim_time).lower(),
+                # The detector runs its package venv's python directly: `ros2 run <pkg>` clears PYTHONPATH, which hides rclpy.
+                "detector_python": f"{prefix}/lib/arena_detectors_dr_spaam/venv/bin/python",
+                "detector_script": f"{prefix}/share/arena_detectors_dr_spaam/detector_node.py",
+                "scan_topic": scan_topic,
+            }.items(),
+        )
