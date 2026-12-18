@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import json
 from typing import ClassVar
 
+from ament_index_python.packages import PackageNotFoundError, get_package_prefix
 from launch import Action
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
 
 from arena_robots.bringup import Bringup, BringupMeta
+from arena_robots.Sensor import SensorSpec, resolve_topic
 from arena_robots.task_kinds import TaskKind
 
 
@@ -14,6 +19,49 @@ def _load_goto_pose_drl() -> type:
     from arena_robots.task_server_handlers.goto_pose._passthrough import GotoPoseHandlerDrl
 
     return GotoPoseHandlerDrl
+
+
+def detector_package(name: str) -> str:
+    """The ROS package of robot.mobile.detector:=<name>."""
+    return f"arena_detectors_{name}"
+
+
+def load_detector(name: str) -> tuple[str, dict]:
+    """Install prefix and detector.yaml of robot.mobile.detector:=<name>."""
+    import yaml  # noqa: PLC0415
+
+    package = detector_package(name)
+    try:
+        prefix = get_package_prefix(package)
+    except PackageNotFoundError as exc:
+        raise RuntimeError(f"robot.mobile.detector:={name} needs the ROS package {package}, see arena_planners/README.md") from exc
+    with open(f"{prefix}/share/{package}/detector.yaml") as fh:
+        return prefix, yaml.safe_load(fh)
+
+
+def detector_sensor(sensors: list[SensorSpec], wanted: str, detector: str) -> SensorSpec:
+    """The robot's first sensor of the type the detector reads."""
+    for sensor in sensors:
+        if str(sensor.type) == wanted:
+            return sensor
+    raise ValueError(f"robot.mobile.detector:={detector} reads a {wanted!r} sensor, the robot has {sorted(str(s.type) for s in sensors)}")
+
+
+def same_sensor_output(sensors: list[SensorSpec], sensor: SensorSpec, wanted: str, detector: str) -> SensorSpec:
+    """The output of type wanted of the same device as sensor, e.g. the point cloud of a camera."""
+    for other in sensors:
+        if other.sensor is not None and other.sensor == sensor.sensor and str(other.type) == wanted:
+            return other
+    raise ValueError(f"robot.mobile.detector:={detector} needs the {wanted!r} output of sensor {sensor.name!r}, which it does not have")
+
+
+def detector_inputs(sensors: list[SensorSpec], manifest: dict, detector: str, namespace: str) -> dict[str, str]:
+    """The detector's input topic parameters: its sensor's topic, plus other outputs of that sensor (detector.yaml same_sensor)."""
+    sensor = detector_sensor(sensors, manifest["sensor"], detector)
+    inputs = {"input_topic": resolve_topic(sensor, namespace)}
+    for param, wanted in manifest.get("same_sensor", {}).items():
+        inputs[param] = resolve_topic(same_sensor_output(sensors, sensor, wanted, detector), namespace)
+    return inputs
 
 
 # mobile section sub-block of caps.yaml consumed by this bringup (key: "drl"):
@@ -122,3 +170,21 @@ class DrlBringup(Bringup):
                 }.items(),
             )
         ]
+
+    def perception_action(self, *, use_sim_time: bool, sensors: list[SensorSpec], detector: str) -> Action:
+        """robot.mobile.peds:=perceived: the detector and the perception node of this robot, which together publish <namespace>/perceived_peds."""
+        prefix, manifest = load_detector(detector)
+        package = detector_package(detector)
+        launch_file = PathJoinSubstitution([FindPackageShare("arena_robots"), "launch", "adapters", "mobile", "drl_perception.launch.py"])
+        return IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(launch_file),
+            launch_arguments={
+                "namespace": self.namespace,
+                "use_sim_time": str(use_sim_time).lower(),
+                "detector": detector,
+                # The detector runs its package venv's python directly: `ros2 run <pkg>` clears PYTHONPATH, which hides rclpy.
+                "detector_python": f"{prefix}/lib/{package}/venv/bin/python",
+                "detector_script": f"{prefix}/share/{package}/{manifest['script']}",
+                "detector_inputs_json": json.dumps(detector_inputs(sensors, manifest, detector, str(self.namespace))),
+            }.items(),
+        )
