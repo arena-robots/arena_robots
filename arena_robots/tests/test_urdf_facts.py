@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 from arena_robots import urdf_facts
-from arena_robots.urdf_facts import body_height, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, total_mass, wheelbase
+from arena_robots.urdf_facts import body_height, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, planar_mount, total_mass, wheelbase
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
 ROBOTS_DIR = PKG / "robots"
@@ -146,6 +146,27 @@ def test_rbkairos_laser_block_selects_the_front_frame() -> None:
 
 def test_laser_block_of_unknown_frame_is_none() -> None:
     assert laser_block(_golden("jackal"), "no_such_link") is None
+
+
+@pytest.mark.parametrize(
+    ("robot", "base", "link", "yaw_deg", "flipped"),
+    [
+        ("jackal", "base_link", "lidar_link", 0.0, False),
+        ("turtlebot", "base_link", "rplidar_link", 90.0, False),
+        ("rbrobout", "robot_base_link", "robot_front_laser_link", 45.0, False),
+        ("rbkairos", "robot_base_link", "robot_front_laser_link", -45.0, True),
+        ("mpo700", "base_footprint", "front_laser_link", 45.3, True),
+    ],
+)
+def test_planar_mount_is_the_bearing_of_the_scanner_and_whether_it_hangs_upside_down(robot: str, base: str, link: str, yaw_deg: float, flipped: bool) -> None:
+    mount = planar_mount(_golden(robot), base, link)
+    assert mount is not None
+    assert math.degrees(mount[0]) == pytest.approx(yaw_deg, abs=0.1)
+    assert mount[1] is flipped
+
+
+def test_planar_mount_of_unknown_link_is_none() -> None:
+    assert planar_mount(_golden("jackal"), "base_link", "no_such_link") is None
 
 
 def test_total_mass_sums_link_inertials() -> None:

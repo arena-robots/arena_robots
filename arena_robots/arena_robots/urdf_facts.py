@@ -263,6 +263,14 @@ def _link_poses(
     return poses
 
 
+def planar_mount(urdf: str, base_link: str, link: str) -> tuple[float, bool] | None:
+    """Bearing of `link`'s x axis from the x axis of `base_link` in rad at zero joint position and whether its z axis points down, None for a link not below the base."""
+    pose = _link_poses(ET.fromstring(urdf), base_link).get(link)
+    if pose is None:
+        return None
+    return _rounded(math.atan2(float(pose[1, 0]), float(pose[0, 0]))), float(pose[2, 2]) < 0.0
+
+
 def _collision_radius(link: ET.Element) -> float | None:
     for collision in link.findall("collision"):
         for shape in ("cylinder", "sphere"):
