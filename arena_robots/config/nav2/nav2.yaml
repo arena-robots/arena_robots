@@ -279,7 +279,6 @@ collision_monitor:
     odom_frame_id: ${frame:-}${odom_frame:-odom}
 
     # 2) Velocity topics
-    # Full chain: controller_server -> "cmd_vel_nav" -> velocity_smoother -> "cmd_vel_smoothed" -> collision_monitor -> "cmd_vel_monitored" -> twist_unstamper -> "cmd_vel"
     cmd_vel_in_topic:  "cmd_vel_smoothed"
 
     # 3) Timers & lifecycles

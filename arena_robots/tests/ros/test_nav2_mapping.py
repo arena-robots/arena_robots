@@ -291,6 +291,12 @@ def test_the_container_holds_the_servers_and_their_manager_with_the_remaps_of_th
         assert f"map:={ENV_NODE}/map" in request.remap_rules
 
 
+def test_recoveries_reach_the_wheels_through_the_velocity_smoother():
+    separate = _separate(*_entities("static", planner_only="false", train_mode="false", sensors=True))
+    remaps = {name: dict(node.expanded_remapping_rules or []) for name, node in separate.items()}
+    assert remaps["behavior_server"]["cmd_vel"] == remaps["controller_server"]["cmd_vel"] == remaps["velocity_smoother"]["cmd_vel"]
+
+
 @pytest.mark.parametrize("train_mode", ["false", "true"])
 def test_a_component_gets_the_parameters_of_the_separate_node(train_mode):
     from rclpy.parameter import parameter_value_to_python
