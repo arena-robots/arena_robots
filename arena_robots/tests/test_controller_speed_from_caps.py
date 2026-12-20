@@ -72,6 +72,12 @@ def test_pursuit_looks_further_ahead_and_eases_into_curves_with_the_top_speed(co
     assert plugin["regulated_linear_scaling_min_radius"] == pytest.approx(radius)
 
 
+@pytest.mark.parametrize("controller", ["regulated_pure_pursuit", "rotation_shim"])
+def test_pursuit_turns_in_place_within_the_angular_acceleration_of_the_caps(controller: str, tmp_path: Path) -> None:
+    plugin = _follow_path(tmp_path, controller, {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "acceleration_limits": {"linear": 1.0, "angular": 0.8}})
+    assert plugin["max_angular_accel"] == 0.8
+
+
 @pytest.mark.parametrize(("lateral", "seen"), [(None, False), ([-0.3, 0.3], True)])
 def test_the_controllers_see_the_sideways_speed_of_a_base_that_has_one(lateral: list[float] | None, seen: bool, tmp_path: Path) -> None:
     path = tmp_path / "mobile.yaml"

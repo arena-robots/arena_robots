@@ -251,7 +251,7 @@ acceleration when only the velocity is lateral, and 2.5 m/s^2 bounded by
 sideways declares `lateral`: without it the DRL bridge passes sideways commands
 unbounded. With it the controllers read the sideways speed of the odometry, which
 below 0.5 m/s counts as 0 for every other base (`${min_y_velocity_threshold}`).
-The HATEB footprint model takes
+Pure pursuit turns in place at `acceleration_limits.angular`. The HATEB footprint model takes
 `radius` and `footprint`, its `wheelbase` is the front to rear distance of the
 drive controller's wheel joints in the rendered URDF (1.0 without one), and
 slam_toolbox maps out to `laser.range`.
