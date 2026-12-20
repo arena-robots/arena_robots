@@ -33,6 +33,7 @@ CLEARANCE_MARGIN = 0.25  # m
 FALLBACK_LINEAR_VEL = 0.5  # m/s
 FALLBACK_ANGULAR_VEL = 1.5  # rad/s
 FALLBACK_LINEAR_ACC = 2.5  # m/s^2
+LATERAL_VEL_THRESHOLD = 0.001  # m/s
 MPPI_TIME_STEPS = 56
 MPPI_MIN_PRUNE_DISTANCE = 1.7  # m
 MPPI_VX_STD = 0.2  # m/s
@@ -451,6 +452,7 @@ class Nav2KinematicsDerivedYAML(YAMLFileSubstitution):
             if vel.lateral is not None:
                 out['min_lateral_vel'] = vel.lateral.min
                 out['max_lateral_vel'] = vel.lateral.max
+                out['min_y_velocity_threshold'] = LATERAL_VEL_THRESHOLD
 
         if self._nav2_params is not None:
             with open(launch.utilities.perform_substitutions(context, self._nav2_params)) as f:

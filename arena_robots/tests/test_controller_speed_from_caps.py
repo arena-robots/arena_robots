@@ -72,6 +72,16 @@ def test_pursuit_looks_further_ahead_and_eases_into_curves_with_the_top_speed(co
     assert plugin["regulated_linear_scaling_min_radius"] == pytest.approx(radius)
 
 
+@pytest.mark.parametrize(("lateral", "seen"), [(None, False), ([-0.3, 0.3], True)])
+def test_the_controllers_see_the_sideways_speed_of_a_base_that_has_one(lateral: list[float] | None, seen: bool, tmp_path: Path) -> None:
+    path = tmp_path / "mobile.yaml"
+    path.write_text(yaml.safe_dump({"velocity_limits": {"linear": [-0.5, 0.5], "angular": [-1.0, 1.0]} | ({} if lateral is None else {"lateral": lateral})}))
+    derived = yaml.safe_load(Path(Nav2KinematicsDerivedYAML(str(path)).perform(launch.LaunchContext())).read_text())
+    server = yaml.safe_load((NAV2 / "nav2.yaml").read_text())["controller_server"]["ros__parameters"]
+    threshold = YAMLReplacer(derived).replace({"threshold": server["min_y_velocity_threshold"]})["threshold"]
+    assert (threshold < 0.01) is seen
+
+
 def test_graceful_slows_down_only_below_the_distance_of_its_target(tmp_path: Path) -> None:
     plugin = _follow_path(tmp_path, "graceful", {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}})
     assert plugin["slowdown_radius"] < plugin["max_lookahead"]
