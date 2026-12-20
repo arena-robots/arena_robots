@@ -43,7 +43,8 @@ includes it automatically when the file exists, passing `namespace`, `env_namesp
 `frame`, `base_frame`, `use_sim_time`, and `agent`. Controllers without one launch nothing extra.
 
 Worked example: [hateb/controller.launch.py](hateb/controller.launch.py) starts the
-`cohan_peds_bridge`, which republishes `arena_peds` as `cohan_msgs/TrackedAgents` on the
-per-env frame the HATEB planner expects. [rosnav_rl/controller.launch.py](rosnav_rl/controller.launch.py)
+`cohan_peds_bridge`, which republishes `arena_peds` as `cohan_msgs/TrackedAgents` in `map`,
+the `global_frame` HATEB tracks people in, and CoHAN's `agent_path_prediction` server, which
+predicts the paths of the people it plans around. [rosnav_rl/controller.launch.py](rosnav_rl/controller.launch.py)
 starts the rosnav_rl `action_server.py` serving `get_command` for the agent named by
 `robot.mobile.agent:=<name>` (or `rosnav_rl.agent` in the mobile section of `caps.yaml`).
