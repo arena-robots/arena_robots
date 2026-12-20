@@ -246,8 +246,9 @@ under the shim, looks ahead as far as the base drives in 1.2 s at its current sp
 curves tighter than `${pursuit_slowdown_radius}`, top speed times 1.8 s and at least 0.9 m. The velocity smoother reads its lateral entries from
 `max_lateral_vel`, `min_lateral_vel`, `lateral_acc` and `lateral_decel`, 0 for a
 robot whose `velocity_limits` have no `lateral` (`lateral_acc` is the linear
-acceleration when only the velocity is lateral, and 2.5 m/s^2 bounded by
-`limits.acceleration.lateral` without `acceleration_limits`). A base that drives
+acceleration when only the velocity is lateral). Without `acceleration_limits`
+every controller and the smoother get 2.5 m/s^2 and 3.2 rad/s^2, each bounded by
+the base's own `limits.acceleration`. A base that drives
 sideways declares `lateral`: without it the DRL bridge passes sideways commands
 unbounded. With it the controllers read the sideways speed of the odometry, which
 below 0.5 m/s counts as 0 for every other base (`${min_y_velocity_threshold}`).

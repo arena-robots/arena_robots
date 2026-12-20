@@ -82,6 +82,12 @@ def test_a_base_without_planner_accelerations_still_speeds_up_sideways(tmp_path)
     assert (slow["max_accel"][1], slow["max_decel"][1]) == (0.5, -0.5)
 
 
+def test_a_base_without_planner_accelerations_is_smoothed_within_its_own_limits(tmp_path):
+    base = {"velocity": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "acceleration": {"linear": 1.0, "angular": 5.0}}
+    block = _smoother_of({"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "limits": base}, tmp_path)
+    assert (block["max_accel"], block["max_decel"]) == ([1.0, 0.0, 3.2], [-1.0, 0.0, -3.2])
+
+
 @pytest.mark.parametrize("robot", ["jackal", "husky", "tiago", "rbsummit"])
 def test_a_robot_without_lateral_limits_gets_zero_on_every_lateral_entry(robot, tmp_path):
     block = _smoother(robot, tmp_path)

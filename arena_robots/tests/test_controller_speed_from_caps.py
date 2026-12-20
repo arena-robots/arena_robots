@@ -88,6 +88,13 @@ def test_the_controllers_see_the_sideways_speed_of_a_base_that_has_one(lateral: 
     assert (threshold < 0.01) is seen
 
 
+@pytest.mark.parametrize(("controller", "linear", "angular"), [("dwb", "acc_lim_x", "acc_lim_theta"), ("hateb", "robot.acc_lim_x", "robot.acc_lim_theta"), ("mppi", "ax_max", "az_max")])
+def test_a_controller_accelerates_within_the_base_when_the_caps_name_no_planner_acceleration(controller: str, linear: str, angular: str, tmp_path: Path) -> None:
+    base = {"velocity": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "acceleration": {"linear": 1.0, "angular": 5.0}}
+    plugin = _follow_path(tmp_path, controller, {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "limits": base})
+    assert (_value(plugin, linear), _value(plugin, angular)) == (1.0, 3.2)
+
+
 def test_graceful_slows_down_only_below_the_distance_of_its_target(tmp_path: Path) -> None:
     plugin = _follow_path(tmp_path, "graceful", {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}})
     assert plugin["slowdown_radius"] < plugin["max_lookahead"]
