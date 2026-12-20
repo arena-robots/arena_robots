@@ -6,6 +6,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import typing
@@ -28,6 +29,21 @@ _OPTIM_MAP: dict[str, frozenset[str]] = {
     'no_camera': frozenset({'camera', 'depth', 'rgbd_camera'}),
     'no_lidar': frozenset({'ray', 'gpu_lidar'}),
 }
+
+_NOISE_SENSORS: dict[str, frozenset[str]] = {
+    'lidar': frozenset({'gpu_lidar', 'gpu_ray', 'lidar', 'ray'}),
+    'imu': frozenset({'imu'}),
+    'camera': frozenset({'camera', 'depth', 'depth_camera', 'multicamera', 'rgbd', 'rgbd_camera', 'wideanglecamera'}),
+    'gps': frozenset({'gps', 'navsat'}),
+}
+_NOISE_PLUGINS: dict[str, re.Pattern[str]] = {
+    'lidar': re.compile('laser|lidar|velodyne|ouster'),
+    'imu': re.compile('imu'),
+    'camera': re.compile('camera|openni|realsense'),
+    'gps': re.compile('gps|navsat'),
+}
+_NOISE_TAG = re.compile('noise|drift|bias', re.IGNORECASE)
+SENSOR_KINDS = tuple(_NOISE_SENSORS)
 
 
 @attrs.frozen
@@ -53,6 +69,41 @@ def _strip_sensors(root: ET.Element, tokens: Collection[str]) -> None:
         for child in list(parent):
             if child.tag.rpartition('}')[-1] == 'sensor' and child.attrib.get('type') in disabled_types:
                 parent.remove(child)
+
+
+def noise_elements(root: ET.Element, kinds: Collection[str]) -> list[tuple[ET.Element, ET.Element]]:
+    """Every (parent, element) that states noise, drift or bias in a sensor or sensor plugin of the given kinds."""
+    types = {sensor_type for kind in kinds for sensor_type in _NOISE_SENSORS[kind]}
+    plugins = [_NOISE_PLUGINS[kind] for kind in kinds]
+    found: list[tuple[ET.Element, ET.Element]] = []
+
+    def collect(element: ET.Element) -> None:
+        for child in element:
+            if _NOISE_TAG.search(child.tag.rpartition('}')[-1]):
+                found.append((element, child))
+            else:
+                collect(child)
+
+    def walk(element: ET.Element, within: str | None) -> None:
+        tag = element.tag.rpartition('}')[-1]
+        if tag == 'sensor':
+            within = element.attrib.get('type', '')
+            if within in types:
+                collect(element)
+                return
+        elif tag == 'plugin' and within is None and any(pattern.search(element.attrib.get('filename', '')) for pattern in plugins):
+            collect(element)
+            return
+        for child in element:
+            walk(child, within)
+
+    walk(root, None)
+    return found
+
+
+def _strip_noise(root: ET.Element, kinds: Collection[str]) -> None:
+    for parent, element in noise_elements(root, kinds):
+        parent.remove(element)
 
 
 def _patch_sensor_topics(root: ET.Element, patches: Sequence[tuple[str, str, str]]) -> None:
@@ -415,15 +466,17 @@ def serve(
     *,
     xacro_args: Mapping[str, object] | None = None,
     optim: Collection[str] = (),
+    noiseless: Collection[str] = (),
     sensor_topic_patches: Sequence[tuple[str, str, str]] = (),
     drives: Mapping[str, DriveSpec] | None = None,
     policy: str | None = None,
 ) -> ServedURDF:
-    """The URDF a simulator loads, written under ``<tempdir>/arena_robots/<sha256>.urdf``."""
+    """The URDF a simulator loads, its ``noiseless`` sensor kinds without noise, written under ``<tempdir>/arena_robots/<sha256>.urdf``."""
     root, joints = _document(view, parts, frames, xacro_args or {})
     _absolute_mesh_uris(root, str(view.path / "urdf"))
     if optim:
         _strip_sensors(root, optim)
+    _strip_noise(root, noiseless)
     _lock_passive_joints(root)
     _strip_unregistered_ros2_control(root, _registered_hardware_plugins())
     _inject_ros2_control_joints(root, joints)

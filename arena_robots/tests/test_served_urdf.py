@@ -11,14 +11,28 @@ from arena_robots.assembly import RequestPart
 from arena_robots.catalog import render_wrapper_xacro
 from arena_robots.Robot import RobotIdentifier, RobotView
 from arena_robots.served_urdf import (
+    SENSOR_KINDS,
     _ensure_effort_state,
     _lock_passive_joints,
     _patch_sensor_topics,
     _strip_sensors,
     _strip_unregistered_ros2_control,
     canonical,
+    noise_elements,
     serve,
 )
+
+ALL_ROBOTS = sorted(path.parent.name for path in (Path(__file__).resolve().parents[2] / "arena_robots" / "robots").glob("*/model_params.yaml"))
+NOISY_URDF = """
+<robot name="x">
+  <gazebo reference="a"><sensor name="lidar" type="gpu_lidar"><lidar><scan/><noise><stddev>0.01</stddev></noise></lidar></sensor></gazebo>
+  <gazebo reference="a"><sensor name="imu" type="imu"><imu><angular_velocity><x><noise><bias_mean>1e-5</bias_mean></noise></x></angular_velocity></imu></sensor></gazebo>
+  <gazebo reference="a"><sensor name="cam" type="depth"><camera><noise><stddev>0.007</stddev></noise></camera></sensor></gazebo>
+  <gazebo reference="a"><sensor name="fix" type="navsat"><navsat><position_sensing><horizontal><noise/></horizontal></position_sensing></navsat></sensor></gazebo>
+  <gazebo><plugin name="imu" filename="libhector_gazebo_ros_imu.so"><rateDrift>0.005</rateDrift></plugin></gazebo>
+  <gazebo><plugin name="gps" filename="libhector_gazebo_ros_gps.so"><drift>0.0001</drift></plugin></gazebo>
+</robot>
+"""
 
 URDF = """
 <robot name="x">
@@ -368,3 +382,29 @@ def test_robot_caps_serve_without_arguments(require_installed):
     served = caps.served_urdf()
     assert served.path.is_file()
     assert caps.rendered_urdf() == canonical(view, {})
+
+
+@pytest.mark.parametrize(("kind", "left"), [("lidar", 5), ("imu", 4), ("camera", 5), ("gps", 4)])
+def test_noise_elements_are_those_of_the_given_kind(kind, left):
+    root = ET.fromstring(NOISY_URDF)
+    assert len(noise_elements(root, SENSOR_KINDS)) == 6
+    for parent, element in noise_elements(root, [kind]):
+        parent.remove(element)
+    assert len(noise_elements(root, SENSOR_KINDS)) == left
+    assert not noise_elements(root, [kind])
+
+
+@pytest.mark.parametrize("robot", ALL_ROBOTS)
+def test_every_robot_serves_noiseless_sensors(robot, require_installed):
+    pytest.importorskip("xacro")
+    require_installed(robot)
+    view = RobotIdentifier(robot).resolve_sync()
+    noisy = ET.fromstring(serve(view, {}).description)
+    quiet = ET.fromstring(serve(view, {}, noiseless=SENSOR_KINDS).description)
+    sensors = [(sensor.get("name"), sensor.get("type")) for sensor in noisy.iter("sensor")]
+    assert [(sensor.get("name"), sensor.get("type")) for sensor in quiet.iter("sensor")] == sensors
+    left = {element.tag for sensor in quiet.iter("sensor") for element in sensor.iter() if "noise" in element.tag.lower()}
+    assert left == set()
+    for parent, element in noise_elements(noisy, SENSOR_KINDS):
+        parent.remove(element)
+    assert ET.tostring(quiet) == ET.tostring(noisy)
