@@ -165,6 +165,12 @@ def test_planar_mount_is_the_bearing_of_the_scanner_and_whether_it_hangs_upside_
     assert mount[1] is flipped
 
 
+def test_planar_mount_carries_the_place_of_the_scanner_on_the_base() -> None:
+    mount = planar_mount(_golden("rbkairos"), "robot_base_footprint", "robot_front_laser_link")
+    assert mount is not None
+    assert mount[2:] == pytest.approx((0.421, -0.327), abs=0.002)
+
+
 def test_planar_mount_of_unknown_link_is_none() -> None:
     assert planar_mount(_golden("jackal"), "base_link", "no_such_link") is None
 

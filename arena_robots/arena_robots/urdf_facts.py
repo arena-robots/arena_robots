@@ -263,12 +263,12 @@ def _link_poses(
     return poses
 
 
-def planar_mount(urdf: str, base_link: str, link: str) -> tuple[float, bool] | None:
-    """Bearing of `link`'s x axis from the x axis of `base_link` in rad at zero joint position and whether its z axis points down, None for a link not below the base."""
+def planar_mount(urdf: str, base_link: str, link: str) -> tuple[float, bool, float, float] | None:
+    """Bearing of `link`'s x axis from that of `base_link`, whether its z axis points down and its x and y in `base_link`, None for a link not below the base."""
     pose = _link_poses(ET.fromstring(urdf), base_link).get(link)
     if pose is None:
         return None
-    return _rounded(math.atan2(float(pose[1, 0]), float(pose[0, 0]))), float(pose[2, 2]) < 0.0
+    return _rounded(math.atan2(float(pose[1, 0]), float(pose[0, 0]))), float(pose[2, 2]) < 0.0, _rounded(float(pose[0, 3])), _rounded(float(pose[1, 3]))
 
 
 def _collision_radius(link: ET.Element) -> float | None:
