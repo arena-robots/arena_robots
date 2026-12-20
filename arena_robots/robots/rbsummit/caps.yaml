@@ -19,7 +19,7 @@ mobile:
   planar:
     velocity: {linear: [-1.0, 1.0], lateral: [0.0, 0.0], angular: [-1.0, 1.0]}
     acceleration: {linear: 1.0, lateral: .inf, angular: 1.0}
-    gain: {linear: 0.98, lateral: 1.0, angular: 1.11}
+    gain: {linear: 0.98, lateral: 1.0, angular: 1.0}
     lag: 0.0
     traction: 8.83
     pivot: rear
