@@ -17,6 +17,7 @@ mobile:
   velocity_limits:
     linear: [-0.5, 0.5]
     angular: [-1.0, 1.0]
+    lateral: [-0.25, 0.25]
 
   acceleration_limits:
     linear: 2.0

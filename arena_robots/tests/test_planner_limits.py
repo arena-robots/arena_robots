@@ -43,6 +43,14 @@ def test_diff_drive_ridgeback_plans_no_lateral_motion():
 
 
 @pytest.mark.parametrize("model", MODELS)
+def test_a_base_that_drives_sideways_bounds_its_sideways_speed(model: str):
+    mobile = RobotIdentifier(model).resolve_sync().caps.mobile
+    limits = mobile.velocity_limits
+    assert limits is not None
+    assert (limits.lateral is not None and limits.lateral.min < 0.0 < limits.lateral.max) is mobile.is_holonomic
+
+
+@pytest.mark.parametrize("model", MODELS)
 def test_shipped_robot_caps_raise_no_warnings(model: str):
     assert RobotIdentifier(model).resolve_sync().caps.warnings() == []
 

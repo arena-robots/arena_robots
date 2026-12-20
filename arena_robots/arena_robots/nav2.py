@@ -32,6 +32,7 @@ _DEFAULT_LIDAR_RANGE = 10.0
 CLEARANCE_MARGIN = 0.25  # m
 FALLBACK_LINEAR_VEL = 0.5  # m/s
 FALLBACK_ANGULAR_VEL = 1.5  # rad/s
+FALLBACK_LINEAR_ACC = 2.5  # m/s^2
 MPPI_TIME_STEPS = 56
 MPPI_MIN_PRUNE_DISTANCE = 1.7  # m
 MPPI_VX_STD = 0.2  # m/s
@@ -402,6 +403,12 @@ def mppi_speed_params(mobile: MobileSpec, nav2_params: dict[str, typing.Any]) ->
     }
 
 
+def _bounded_by_base(mobile: MobileSpec, axis: str, acceleration: float) -> float:
+    """`acceleration`, or the base's own limit on `axis` where that is lower."""
+    limits = mobile.limits
+    return acceleration if limits is None else min(acceleration, limits.acceleration.get(axis, math.inf))
+
+
 class Nav2KinematicsDerivedYAML(YAMLFileSubstitution):
     """Emit controller-agnostic velocity/acceleration keys from the top-level
     ``velocity_limits``/``acceleration_limits`` in the mobile section of caps.yaml, the
@@ -459,6 +466,9 @@ class Nav2KinematicsDerivedYAML(YAMLFileSubstitution):
             if lateral_acc is not None:
                 out['lateral_acc'] = lateral_acc
                 out['lateral_decel'] = -lateral_acc
+        elif vel is not None and vel.lateral is not None:
+            out['lateral_acc'] = _bounded_by_base(mobile, 'lateral', FALLBACK_LINEAR_ACC)
+            out['lateral_decel'] = -out['lateral_acc']
 
         tmp = tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.yaml')
         yaml.dump(out if out else {}, tmp)

@@ -15,6 +15,7 @@ mobile:
   velocity_limits:
     linear: [-2.5, 2.5]
     angular: [-2.0, 2.0]
+    lateral: [-1.0, 1.0]
 
   planar:
     velocity: {linear: [-.inf, .inf], lateral: [-.inf, .inf], angular: [-.inf, .inf]}
