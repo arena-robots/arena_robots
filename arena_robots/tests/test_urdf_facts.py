@@ -245,11 +245,11 @@ def test_mpo700_swerve_positions_are_the_caster_pivots_not_the_offset_wheels() -
     assert geometry["wheel_positions_y"] == [-0.18, 0.18, -0.18, 0.18]
 
 
-def test_rskomnidirectional_omni_geometry_is_the_wheel_joint_frames() -> None:
+def test_rskomnidirectional_omni_geometry_is_the_wheel_contact_centers() -> None:
     geometry = _geometry("rskomnidirectional")
     assert geometry["wheel_radius"] == pytest.approx(0.0345)
-    assert geometry["wheel_positions_x"] == pytest.approx([0.0235875, 0.0235875, -0.0472125], abs=1e-6)
-    assert geometry["wheel_positions_y"] == pytest.approx([0.0408763, -0.0408765, 0.0], abs=1e-6)
+    assert geometry["wheel_positions_x"] == pytest.approx([0.028587, 0.028588, -0.057212], abs=1e-6)
+    assert geometry["wheel_positions_y"] == pytest.approx([0.049537, -0.049537, 0.0], abs=1e-6)
     assert geometry["wheel_angles"] == pytest.approx([5 * math.pi / 6, math.pi / 6, 3 * math.pi / 2], abs=1e-5)
 
 
