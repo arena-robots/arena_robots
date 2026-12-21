@@ -7,7 +7,7 @@ from arena_robots import ARENA_ROBOTS_DIR
 from arena_robots.Robot import RobotView
 
 ROBOTS_DIR = Path(ARENA_ROBOTS_DIR) / "robots"
-MEASURED = {"husky": 1.08, "ridgeback": 1.03, "rbsummit": 1.08, "p3at": 1.01, "WLP311D": 1.1, "WLP311E": 1.1}
+MEASURED = {"husky": 1.08, "ridgeback": 1.03, "rbsummit": 1.08, "p3at": 1.01, "WLP311D": 1.1, "WLP311E": 1.1, "jackal": 1.43}
 
 
 @pytest.mark.parametrize(("model", "multiplier"), sorted(MEASURED.items()))
