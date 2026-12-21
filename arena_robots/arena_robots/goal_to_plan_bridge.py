@@ -8,7 +8,7 @@ tracks the robot as it moves. The sim holds at each request until its answer.
 A request waits for the odometry and the costmap update due by its sim time and
 starts from that odometry, or where planner_server sees the robot when it is
 missing. The costmap a plan was made on goes out on `<ns>/plan_costmap` with the
-plan's stamp.
+plan's stamp. A request that finds no path sends its sim time on `<ns>/plan_refused`.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from rclpy.timer import Timer
 from arena_robots.lockstep_beat import LockstepBeat
 
 REPLAN_PERIOD_S = 1.0
+PLAN_REFUSED_TOPIC = "plan_refused"
 _WATCH_PERIOD_S = 0.5
 _INPUT_TIMEOUT_S = 1.0
 _INPUT_GRACE_S = 0.1
@@ -50,6 +51,7 @@ _RESTART_S = 1.0
 _PERIOD_EPS_S = 1e-6
 _TF_RETRIES = 5
 _TF_RETRY_S = 0.1
+_NO_PATH = frozenset({ComputePathToPose.Result.NO_VALID_PATH, ComputePathToPose.Result.START_OCCUPIED, ComputePathToPose.Result.GOAL_OCCUPIED})
 
 
 def occupancy_of_cost() -> np.ndarray:
@@ -128,6 +130,7 @@ class GoalToPlanBridge(TimeNode):
         self.create_subscription(Odometry, "odom", self._on_odometry, QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
         self._costmap_client = self.create_client(GetCostmap, "global_costmap/get_costmap")
         self._costmap_pub = self.create_publisher(OccupancyGrid, "plan_costmap", QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self._refused_pub = self.create_publisher(TimeMsg, PLAN_REFUSED_TOPIC, QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
         self.on_clock(self._on_clock)
         self.create_timer(_WATCH_PERIOD_S, self._watch, clock=self._wall)
 
@@ -253,6 +256,8 @@ class GoalToPlanBridge(TimeNode):
             self._retry = self.create_timer(_TF_RETRY_S, functools.partial(self._send_again, request), clock=self._wall)
             return
         if wrapped.status != GoalStatus.STATUS_SUCCEEDED:
+            if wrapped.result.error_code in _NO_PATH:
+                self._refused_pub.publish(self._requested_at.to_msg())
             self._answered()
             self.get_logger().warning(f"compute_path_to_pose failed (status {wrapped.status}, error {wrapped.result.error_code} {wrapped.result.error_msg!r})", throttle_duration_sec=5.0)
             return
