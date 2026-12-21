@@ -1,3 +1,3 @@
 rbsummit_velocity_controller:
   ros__parameters:
-    wheel_separation_multiplier: 1.21
+    wheel_separation_multiplier: 1.08
