@@ -135,6 +135,8 @@ class TestGotoPoseHandlerNav2Execute:
         goto_rig.cancel(first)
         second = goto_rig.send()
         until(lambda: nav2.received == 2, "second nav2 goal")
+        assert nav2.events[:2] == ["start", "end"]
+        until(lambda: len(nav2.events) >= 3, "second nav2 start")
         assert nav2.events[:3] == ["start", "end", "start"]
         nav2.holding = False
         goto_rig.result(second)
