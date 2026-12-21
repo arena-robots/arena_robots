@@ -1,6 +1,6 @@
 robot_model: WLP311D
 base_frame: base
-z_offset: 0.34
+z_offset: 0.381
 control:
   mode: ros2_control
   config: package://arena_robots/robots/WLP311D/control.yaml
