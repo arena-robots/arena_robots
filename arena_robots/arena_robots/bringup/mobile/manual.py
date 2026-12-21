@@ -33,8 +33,11 @@ class ManualBringup(Bringup):
         *,
         use_sim_time: bool = True,
         frame: str = "",
+        headless: bool = False,
         **_: object,
     ) -> list[Action]:
+        if headless:
+            return []
         return [
             launch_ros.actions.Node(
                 package="rqt_robot_steering",
