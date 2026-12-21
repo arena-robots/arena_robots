@@ -453,7 +453,8 @@ An optional sibling `control.<sim>.yaml` (`sim` a `SimSimulator` value such as
 `gazebo`, `isaac` or `mujoco`) overlays `control.yaml` key by key in that
 simulator only, for a value the simulator's physics needs and the real robot
 does not. [`jackal/control.gazebo.yaml`](jackal/control.gazebo.yaml) sets the
-`wheel_separation_multiplier` Gazebo's skid steer turns at.
+`wheel_separation_multiplier` Gazebo's skid steer turns at, and
+[`husky/control.mujoco.yaml`](husky/control.mujoco.yaml) the one MuJoCo's turns at.
 
 The drive controller's limit values are not written in `control.yaml` either, only its `has_velocity_limits` and `has_acceleration_limits` flags per axis, the keys come from `mobile.limits` at spawn. The drive controller's `base_frame_id` and `odom_frame_id` are not written in `control.yaml` either, `effective_control_yaml` sets them from `base_frame` and `mobile.odom_frame` of the instance. The drive controller's geometry is not written in `control.yaml`: `wheel_radius`,
 `wheel_separation` (diff drive), `kinematics.wheels_radius` and

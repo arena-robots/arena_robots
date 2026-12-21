@@ -1,0 +1,3 @@
+wlp311d_velocity_controller:
+  ros__parameters:
+    wheel_separation_multiplier: 1.09

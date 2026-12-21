@@ -1,0 +1,3 @@
+husky_velocity_controller:
+  ros__parameters:
+    wheel_separation_multiplier: 1.06
