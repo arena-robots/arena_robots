@@ -198,3 +198,45 @@ class TestRosnavRlControllerSidecar:
         (node,) = setup.execute(context)
         assert node.node_package == "rosnav_rl"
         assert node.node_executable == "action_server.py"
+
+
+HATEB_SIDECAR = ROSNAV_RL_SIDECAR.parents[1] / "hateb"
+
+
+class TestHatebControllerSidecar:
+    def _nodes(self, monkeypatch: pytest.MonkeyPatch, share: Path) -> list:
+        import ament_index_python.packages
+        from launch import LaunchContext
+        from launch.actions import OpaqueFunction
+
+        lookup = ament_index_python.packages.get_package_share_directory
+        monkeypatch.setattr(ament_index_python.packages, "get_package_share_directory", lambda name, *a, **k: str(share) if name == "agent_path_prediction" else lookup(name, *a, **k))
+        spec = importlib.util.spec_from_file_location("hateb_controller_launch", HATEB_SIDECAR / "controller.launch.py")
+        assert spec is not None
+        assert spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        ld = module.generate_launch_description()
+        context = LaunchContext()
+        context.launch_configurations.update({"namespace": "/env0/robot1", "env_namespace": "/env0", "use_sim_time": "true"})
+        (setup,) = [e for e in ld.entities if isinstance(e, OpaqueFunction)]
+        return setup.execute(context)
+
+    def test_starts_the_peds_bridge_and_the_prediction_server(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        assert {(n.node_package, n.node_executable) for n in self._nodes(monkeypatch, tmp_path)} == {
+            ("arena_planners", "cohan_peds_bridge"),
+            ("agent_path_prediction", "agent_path_predict"),
+        }
+
+    def test_people_arrive_in_the_frame_hateb_tracks_them_in(self) -> None:
+        import yaml
+
+        config = yaml.safe_load((HATEB_SIDECAR / "controller_config.yaml").read_text())
+        assert config["controller_plugins_dict"]["FollowPath"]["global_frame"] == "map"
+        assert "{'target_frame': 'map'}" in (HATEB_SIDECAR / "controller.launch.py").read_text()
+
+    def test_mode_switch_gets_the_controller_namespace(self) -> None:
+        import yaml
+
+        config = yaml.safe_load((HATEB_SIDECAR / "controller_config.yaml").read_text())
+        assert config["controller_plugins_dict"]["ns"] == "${namespace}"

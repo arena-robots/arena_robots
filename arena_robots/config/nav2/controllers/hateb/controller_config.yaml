@@ -3,13 +3,12 @@ goal_checker_plugin_class: "hateb_local_planner::HATEBGoalChecker"
 controller_plugins:
  - FollowPath
 controller_plugins_dict:
+ ns: ${namespace}
  FollowPath:
    plugin: "hateb_local_planner::HATebLocalPlannerROS"
    ns: ${namespace}
    odom_topic: ${odom_frame:-odom}
-   # global_frame/map_frame/base_frame are overwritten at runtime from the nav2
-   # costmap (getGlobalFrameID/getBaseFrameID), set to match to avoid a transient mismatch
-   global_frame: ${frame:-}${odom_frame:-odom}
+   global_frame: map
    map_frame: ${frame:-}${odom_frame:-odom}
    base_frame: ${frame:-}${base_frame:-base_link}
    footprint_frame: ${frame:-}${base_frame:-base_link}
