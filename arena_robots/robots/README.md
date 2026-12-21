@@ -348,6 +348,7 @@ vertical extent of every link's collision geometry and sensor frames at zero joi
 - `link` plus `inertia_scale`.
 - `link` plus `inertia: from_collision`: the inertia tensor of the link's single box, cylinder or sphere collision at the link's mass, rotated by the collision `rpy`, about an inertial origin set to the collision origin. A link without exactly one such collision raises.
 - `link` plus `collision: {box: [x, y, z], xyz: [...], rpy: [...]}`: adds a box collision to the link (`xyz` and `rpy` default to zero), for geometry the vendor collision leaves out such as bumpers and fenders.
+- `link` plus `contact: center`: every cylinder collision of the link is narrowed to 1 mm about the same origin, so a wheel touches the ground under its center, where Gazebo grips a wide cylinder at one of its edges. A link without a cylinder collision raises.
 
 A family component (`arm/ur`) keys its entries under `variants:`, any other file lists them under `patches:`. Link and joint names are written as in the owner's own xacro, component names without the placement stem, and a name the render lacks raises.
 
