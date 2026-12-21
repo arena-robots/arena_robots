@@ -204,10 +204,13 @@ HATEB_SIDECAR = ROSNAV_RL_SIDECAR.parents[1] / "hateb"
 
 
 class TestHatebControllerSidecar:
-    def _nodes(self) -> list:
+    def _nodes(self, monkeypatch: pytest.MonkeyPatch, share: Path) -> list:
+        import ament_index_python.packages
         from launch import LaunchContext
         from launch.actions import OpaqueFunction
 
+        lookup = ament_index_python.packages.get_package_share_directory
+        monkeypatch.setattr(ament_index_python.packages, "get_package_share_directory", lambda name, *a, **k: str(share) if name == "agent_path_prediction" else lookup(name, *a, **k))
         spec = importlib.util.spec_from_file_location("hateb_controller_launch", HATEB_SIDECAR / "controller.launch.py")
         assert spec is not None
         assert spec.loader is not None
@@ -219,8 +222,8 @@ class TestHatebControllerSidecar:
         (setup,) = [e for e in ld.entities if isinstance(e, OpaqueFunction)]
         return setup.execute(context)
 
-    def test_starts_the_peds_bridge_and_the_prediction_server(self) -> None:
-        assert {(n.node_package, n.node_executable) for n in self._nodes()} == {
+    def test_starts_the_peds_bridge_and_the_prediction_server(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        assert {(n.node_package, n.node_executable) for n in self._nodes(monkeypatch, tmp_path)} == {
             ("arena_planners", "cohan_peds_bridge"),
             ("agent_path_prediction", "agent_path_predict"),
         }
