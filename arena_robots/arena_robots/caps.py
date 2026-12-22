@@ -962,6 +962,7 @@ class BodySpec(CapConfig):
     """Robot-wide facts: base frame and control topics from ``model_params.yaml``, mass, collision outline and height from the rendered URDF."""
 
     urdf: Callable[[], str] | None = None
+    standing: typing.Mapping[str, float] | None = None
 
     @property
     def base_frame(self) -> str:
@@ -986,12 +987,12 @@ class BodySpec(CapConfig):
 
     @property
     def outline(self) -> list[tuple[float, float]] | None:
-        """Convex ground outline of the base's collision geometry in the base frame."""
+        """Convex ground outline of the base's collision geometry in the base frame, of every link's at the ``standing`` joint positions of a walking policy."""
         if self.urdf is None:
             return None
         from arena_robots import urdf_facts
 
-        return urdf_facts.collision_outline(self.urdf(), self.base_frame)
+        return urdf_facts.collision_outline(self.urdf(), self.base_frame, positions=self.standing)
 
     @property
     def height(self) -> float | None:
@@ -1424,13 +1425,7 @@ class RobotCaps:
         key = 'derived:mobile'
         if key not in self._cached:
             out: dict[str, typing.Any] = {}
-            spec = self.policy_spec
-            if spec is not None:
-                from arena_robots import urdf_facts
-
-                outline = urdf_facts.collision_outline(self.rendered_urdf(), self.body.base_frame, positions=spec.initial_positions)
-            else:
-                outline = self.body.outline if self.view is not None else None
+            outline = self.body.outline if self.view is not None else None
             if outline:
                 footprint = [[round(x, 4), round(y, 4)] for x, y in outline]
                 out['footprint'] = footprint
@@ -1645,7 +1640,8 @@ class RobotCaps:
         from arena_robots import urdf_facts
 
         has_urdf = self.view is not None and urdf_facts.source(self.view).is_file()
-        return BodySpec(path=self._fact_file('body'), raw=data, urdf=self.rendered_urdf if has_urdf else None)
+        policy = self.policy_spec
+        return BodySpec(path=self._fact_file('body'), raw=data, urdf=self.rendered_urdf if has_urdf else None, standing=None if policy is None else policy.initial_positions)
 
     @property
     def power(self) -> PowerSpec | None:
