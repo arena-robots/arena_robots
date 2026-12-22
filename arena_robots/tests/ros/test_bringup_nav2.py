@@ -141,6 +141,15 @@ class TestNav2LaunchActions:
 
 
 class TestNav2RosnavRlAgent:
+    @pytest.fixture(autouse=True)
+    def _agents(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        for name, checkpoint in (("my_agent", "last_model.zip"), ("cap_agent", "best_model.zip"), ("cli_agent", "last_model.zip")):
+            (tmp_path / "agents" / name).mkdir(parents=True)
+            (tmp_path / "agents" / name / checkpoint).write_bytes(b"")
+        (tmp_path / "agents" / "untrained").mkdir()
+        monkeypatch.setenv("ROSNAV_AGENTS_DIR", str(tmp_path / "agents"))
+        return tmp_path / "agents"
+
     def _make_bringup(self, temp_robot_dir: Callable[..., Path], mobile_cap: dict) -> Nav2Bringup:
         from arena_robots.bringup.mobile.nav2 import Nav2Bringup
         from arena_robots.Robot import RobotView
@@ -167,6 +176,16 @@ class TestNav2RosnavRlAgent:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
         with pytest.raises(ValueError, match="robot.mobile.agent"):
             b._launch_actions(controller="rosnav_rl")
+
+    def test_rosnav_rl_agent_without_a_checkpoint_raises_at_launch(self, temp_robot_dir: Callable[..., Path]) -> None:
+        b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
+        with pytest.raises(FileNotFoundError, match=r"neither best_model.zip nor last_model.zip.*cap_agent.*cli_agent.*my_agent"):
+            b._launch_actions(controller="rosnav_rl", agent="untrained")
+
+    def test_rosnav_rl_agent_in_train_mode_needs_no_checkpoint(self, temp_robot_dir: Callable[..., Path]) -> None:
+        b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
+        actions = b._launch_actions(controller="rosnav_rl", agent="untrained", train_mode=True)
+        assert dict(actions[0].launch_arguments)["agent"] == "untrained"
 
     def test_other_controller_without_agent(self, temp_robot_dir: Callable[..., Path]) -> None:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})

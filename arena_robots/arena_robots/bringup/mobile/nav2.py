@@ -14,7 +14,7 @@ from launch.substitutions import PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 
 from arena_robots.bringup import Bringup, BringupMeta
-from arena_robots.bringup.mobile.rosnav_rl import agent_range_actions
+from arena_robots.bringup.mobile.rosnav_rl import agent_range_actions, require_checkpoint
 from arena_robots.helpers import Helper
 from arena_robots.Sensor import SensorSpec, SensorType
 from arena_robots.task_kinds import TaskKind
@@ -78,6 +78,8 @@ class Nav2Bringup(Bringup):
         agent_name = agent or str(self.caps.mobile.sub("rosnav_rl").get("agent", ""))
         if controller == "rosnav_rl" and not agent_name:
             raise ValueError(f"nav2 bringup for '{self.robot.name}' with controller=rosnav_rl missing required 'agent': set caps.yaml mobile 'rosnav_rl.agent' or pass robot.mobile.agent:=<name>")
+        if controller == "rosnav_rl" and not train_mode:
+            require_checkpoint(self.robot.name, agent_name)
         if inter_planner == DEFAULT_INTER_PLANNER and self.caps.mobile.min_turning_radius > 0.0:
             inter_planner = NO_SPIN_INTER_PLANNER
         if params_overlay and "/" not in params_overlay:
