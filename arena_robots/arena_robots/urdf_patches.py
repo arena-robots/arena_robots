@@ -308,8 +308,12 @@ def owners(view: RobotView, resolved: ResolvedAssembly | None) -> Callable[[str]
     return lambda name: _owner_index(name, prefixes, chassis_links)
 
 
-def apply(root: ET.Element, view: RobotView, resolved: ResolvedAssembly | None) -> None:
-    """Applies the patch files of the placed components, then the robot's own, to the rendered `root`."""
+def _kept(patches: Sequence[Patch], contact: bool) -> list[Patch]:
+    return [patch for patch in patches if contact or not isinstance(patch, CenterContact)]
+
+
+def apply(root: ET.Element, view: RobotView, resolved: ResolvedAssembly | None, *, contact: bool = True) -> None:
+    """Applies the patch files of the placed components, then the robot's own, to the rendered `root`, the `contact: center` entries only with `contact`."""
     from arena_robots.catalog import Catalog
 
     placements = resolved.placements if resolved is not None else []
@@ -323,6 +327,6 @@ def apply(root: ET.Element, view: RobotView, resolved: ResolvedAssembly | None) 
         if owner is None:
             continue
         path = components / placement.type / owner / FILE_NAME
-        apply_patches(root, load(path, placement.variant), path=path, prefix=prefixes[index], owns=lambda name, index=index: owner_of(name) == index)
+        apply_patches(root, _kept(load(path, placement.variant), contact), path=path, prefix=prefixes[index], owns=lambda name, index=index: owner_of(name) == index)
     path = view.path / FILE_NAME
-    apply_patches(root, load(path), path=path, prefix='', owns=lambda name: owner_of(name) is None)
+    apply_patches(root, _kept(load(path), contact), path=path, prefix='', owns=lambda name: owner_of(name) is None)

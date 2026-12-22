@@ -389,7 +389,7 @@ def _control_joints(view: RobotView, resolved: ResolvedAssembly | None) -> list[
     return render_control_joints(resolved, Catalog(), prefix=view.assembly.prefix)
 
 
-def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None, xacro_args: Mapping[str, object]) -> tuple[ET.Element, list[dict[str, object]]]:
+def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None, xacro_args: Mapping[str, object], *, contact: bool = True) -> tuple[ET.Element, list[dict[str, object]]]:
     from arena_robots import urdf_patches
     from arena_robots.assembly import apply_frame_overrides
 
@@ -397,7 +397,7 @@ def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict
     if resolved is not None:
         resolved = apply_frame_overrides(resolved, frames or {})
     root = _render_xacro(view, resolved, xacro_args)
-    urdf_patches.apply(root, view, resolved)
+    urdf_patches.apply(root, view, resolved, contact=contact)
     return root, _control_joints(view, resolved)
 
 
@@ -408,6 +408,7 @@ class _Request:
     parts: dict[str, list[RequestPart]] = attrs.field(eq=False)
     frames: dict[str, str] | None = attrs.field(eq=False)
     policy: str | None = attrs.field(eq=False, default=None)
+    contact: bool = True
 
 
 def _request_key(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None, policy: str | None = None) -> str:
@@ -417,7 +418,7 @@ def _request_key(view: RobotView, parts: dict[str, list[RequestPart]], frames: d
 
 @functools.lru_cache(maxsize=256)
 def _canonical(request: _Request) -> str:
-    root, joints = _document(request.view, request.parts, request.frames, {})
+    root, joints = _document(request.view, request.parts, request.frames, {}, contact=request.contact)
     _lock_passive_joints(root)
     _inject_ros2_control_joints(root, joints)
     spec = request.view.resolve_policy(request.policy)
@@ -427,11 +428,11 @@ def _canonical(request: _Request) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
-def canonical(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None = None, *, policy: str | None = None) -> str:
-    """The instance's URDF before simulator options, memoized per view, parts, frames and policy."""
+def canonical(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None = None, *, policy: str | None = None, contact: bool = True) -> str:
+    """The instance's URDF before simulator options, memoized per view, parts, frames and policy, its wheels narrowed to their ground contact only with `contact`."""
     spec = view.resolve_policy(policy)
     policy_name = spec.name if spec is not None else None
-    return _canonical(_Request(_request_key(view, parts, frames, policy_name), view, parts, frames, policy_name))
+    return _canonical(_Request(_request_key(view, parts, frames, policy_name), view, parts, frames, policy_name, contact))
 
 
 def mass_split(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None = None, *, policy: str | None = None) -> dict[str, float]:

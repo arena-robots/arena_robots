@@ -1332,6 +1332,13 @@ class RobotCaps:
         assert self.view is not None
         return served_urdf.canonical(self.view, self.parts, self.frames or None, policy=self.policy)
 
+    def _shape_urdf(self) -> str:
+        """The instance's canonical URDF with its wheels at their full collision width."""
+        from arena_robots import served_urdf
+
+        assert self.view is not None
+        return served_urdf.canonical(self.view, self.parts, self.frames or None, policy=self.policy, contact=False)
+
     def mass_split(self) -> dict[str, float]:
         """The instance's URDF mass in kg as ``base``, ``components`` and ``payload``, with their ``total``."""
         from arena_robots import served_urdf
@@ -1641,7 +1648,7 @@ class RobotCaps:
 
         has_urdf = self.view is not None and urdf_facts.source(self.view).is_file()
         policy = self.policy_spec
-        return BodySpec(path=self._fact_file('body'), raw=data, urdf=self.rendered_urdf if has_urdf else None, standing=None if policy is None else policy.initial_positions)
+        return BodySpec(path=self._fact_file('body'), raw=data, urdf=self._shape_urdf if has_urdf else None, standing=None if policy is None else policy.initial_positions)
 
     @property
     def power(self) -> PowerSpec | None:
