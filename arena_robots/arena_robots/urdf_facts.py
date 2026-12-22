@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 _LIDAR_TYPES = frozenset({"gpu_lidar", "gpu_ray", "ray", "lidar"})
 _FULL_TURN = 2.0 * math.pi
 _ARC_SEGMENTS = 16
+_VERTICAL = 0.9
 _TOLERANCE = 1e-3
 _DECIMALS = 6
 DIFF_DRIVE = "diff_drive_controller/DiffDriveController"
@@ -664,6 +665,18 @@ def _reduce(hull: list[tuple[float, float]], max_vertices: int) -> list[tuple[fl
     return polygon
 
 
+def _steered_wheels(joint: ET.Element, pose: np.ndarray, mounted: list[tuple[ET.Element, str]]) -> dict[str, np.ndarray]:
+    """Poses of the wheels `mounted` on the link at `pose` when its `joint` steers them about a vertical axis, empty for any other joint."""
+    if joint.get("type") not in ("revolute", "continuous") or abs(float((pose[:3, :3] @ _axis(joint))[2])) < _VERTICAL:
+        return {}
+    wheels: dict[str, np.ndarray] = {}
+    for wheel, link in mounted:
+        placed = pose @ _transform(wheel.find("origin"))
+        if wheel.get("type") == "continuous" and abs(float((placed[:3, :3] @ _axis(wheel))[2])) < 1.0 - _VERTICAL:
+            wheels[link] = placed
+    return wheels
+
+
 def collision_outline(
     urdf: str,
     base_link: str,
@@ -671,7 +684,7 @@ def collision_outline(
     mesh_resolver: Callable[[str], Path | None] | None = None,
     positions: Mapping[str, float] | None = None,
 ) -> list[tuple[float, float]] | None:
-    """Ground-plane convex hull, counterclockwise and reduced to `max_vertices`, of the base, its fixed-joint links and its wheels at zero joint position, or of every link at `positions` (zero for the joints it omits) when given."""
+    """Ground-plane convex hull, counterclockwise and reduced to `max_vertices`, of the base, its fixed-joint links and its wheels, steered ones included, at zero joint position, or of every link at `positions` (zero for the joints it omits) when given."""
     resolver = mesh_resolver if mesh_resolver is not None else _default_resolver
     root = ET.fromstring(urdf)
     links = {str(link.get("name")): link for link in root.findall("link")}
@@ -685,8 +698,13 @@ def collision_outline(
         children = _joint_tree(root)
         for parent, pose in body.items():
             for joint, child in children.get(parent, []):
-                if joint.get("type") == "continuous" and child not in poses:
-                    poses[child] = pose @ _transform(joint.find("origin"))
+                if child in poses:
+                    continue
+                placed = pose @ _transform(joint.find("origin"))
+                wheels = _steered_wheels(joint, placed, children.get(child, []))
+                if wheels or joint.get("type") == "continuous":
+                    poses[child] = placed
+                poses.update(wheels)
     projected: list[tuple[float, float]] = []
     for name, pose in poses.items():
         link = links.get(name)

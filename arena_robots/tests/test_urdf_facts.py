@@ -379,6 +379,28 @@ def test_a_collada_mesh_without_a_scene_keeps_its_stored_vertices(tmp_path: Path
     assert max(x for x, _ in outline) == pytest.approx(1.5)
 
 
+@pytest.mark.parametrize(
+    ("steering", "wheel_axis", "front"),
+    [
+        pytest.param('type="revolute"><axis xyz="0 0 1"/>', "0 1 0", 0.7, id="steered"),
+        pytest.param('type="continuous"><axis xyz="0 0 1"/>', "0 1 0", 0.7, id="swerve"),
+        pytest.param('type="revolute"><axis xyz="0 1 0"/>', "0 1 0", 0.5, id="leg"),
+        pytest.param('type="revolute"><axis xyz="0 0 1"/>', "0 0 1", 0.5, id="wrist"),
+    ],
+)
+def test_outline_includes_a_wheel_behind_a_steering_joint(steering: str, wheel_axis: str, front: float) -> None:
+    urdf = f"""<robot name="r">
+      <link name="base_link"><collision><geometry><box size="1 0.5 0.2"/></geometry></collision></link>
+      <link name="knuckle"/>
+      <link name="wheel"><collision><geometry><box size="0.4 0.1 0.4"/></geometry></collision></link>
+      <joint name="steer" {steering}<parent link="base_link"/><child link="knuckle"/><origin xyz="0.5 0 0"/></joint>
+      <joint name="roll" type="continuous"><axis xyz="{wheel_axis}"/><parent link="knuckle"/><child link="wheel"/></joint>
+    </robot>"""
+    outline = collision_outline(urdf, "base_link")
+    assert outline is not None
+    assert max(x for x, _ in outline) == pytest.approx(front)
+
+
 def test_outline_skips_unknown_mesh_format_with_a_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     mesh = tmp_path / "shape.obj"
     mesh.write_text("v 0 0 0\n")
