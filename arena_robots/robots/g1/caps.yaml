@@ -1,7 +1,7 @@
 mobile:
   odom_frame: odom
 
-  footprint_padding: 0.05
+  footprint_padding: 0.12
 
   fall:
     min_height: 0.5
