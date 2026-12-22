@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+import yaml
 from arena_robots import served_urdf, urdf_facts
 from arena_robots.caps import DriveSpec, DrivesSpec, RobotCaps, _check_drives, simulators_honoring
 from arena_robots.override_paths import override_paths
@@ -37,6 +38,10 @@ def _go1(caps: dict[str, object] | None = None) -> RobotCaps:
     return RobotIdentifier("go1").resolve_sync().effective_caps({}, caps=caps)
 
 
+def _authored(joint: str) -> dict[str, float]:
+    return yaml.safe_load((RobotIdentifier("go1").resolve_sync().path / "caps.yaml").read_text())["drives"][joint]
+
+
 def test_position_drives_size_revolute_gains_from_the_effort_limit():
     shoulder = urdf_facts.position_drives(_URDF)["shoulder"]
     assert shoulder == {"kp": 4000.0, "kd": 200.0, "effort": 40.0, "command": "position"}
@@ -59,7 +64,8 @@ def test_go1_drives_cover_every_leg_joint_at_the_authored_gains(xacro):
     assert drives is not None
     assert sorted(drives.raw) == sorted(_LEG_JOINTS)
     calf = drives.joint("FL_calf_joint")
-    assert (calf.kp, calf.kd, calf.effort, calf.command) == (pytest.approx(200.0), pytest.approx(5.0), pytest.approx(35.55), "position")
+    authored = _authored("FL_calf_joint")
+    assert (calf.kp, calf.kd, calf.effort, calf.command) == (pytest.approx(authored["kp"]), pytest.approx(authored["kd"]), pytest.approx(35.55), "position")
 
 
 def test_go1_drive_overrides_reach_every_leg_joint(xacro):
@@ -68,7 +74,7 @@ def test_go1_drive_overrides_reach_every_leg_joint(xacro):
     assert drives is not None
     assert drives.commanded_by("effort") == list(drives.raw)
     assert drives.joint("FR_hip_joint").kp == 20.0
-    assert drives.joint("FL_calf_joint").kd == pytest.approx(10.0)
+    assert drives.joint("FL_calf_joint").kd == pytest.approx(2.0 * _authored("FL_calf_joint")["kd"])
     assert caps.provenance("drives.FR_hip_joint.kp") == "override"
     assert _go1().provenance("drives.FR_hip_joint.kp") == "file"
     assert _go1().provenance("drives.FR_hip_joint.effort") == "urdf"
@@ -100,7 +106,7 @@ def test_served_urdf_carries_the_gains_and_swaps_effort_commanded_joints(xacro):
     root = ET.fromstring(caps.served_urdf(drives=drives.all()).path.read_text())
     joints = {joint.get("name"): joint for control in root.iter("ros2_control") for joint in control.findall("joint")}
     calf, thigh = joints["FL_calf_joint"], joints["FL_thigh_joint"]
-    assert {param.get("name"): float(param.text or "") for param in calf.findall("param")} == {"kp": 30.0, "kd": 5.0, "effort": pytest.approx(35.55)}
+    assert {param.get("name"): float(param.text or "") for param in calf.findall("param")} == {"kp": 30.0, "kd": _authored("FL_calf_joint")["kd"], "effort": pytest.approx(35.55)}
     assert [command.get("name") for command in calf.findall("command_interface")] == ["effort"]
     assert [command.get("name") for command in thigh.findall("command_interface")] == ["position"]
 
