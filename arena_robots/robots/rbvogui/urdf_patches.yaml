@@ -1,0 +1,17 @@
+patches:
+  - link: robot_front_right_wheel
+    contact: center
+    reason: Gazebo grips the 15 cm wide wheel cylinder at its inner edge, so the base turns in place at 1.19 of the command
+    source: Gazebo pose stream of the base turning in place, 1.1868 with the cylinder, 1.0234 at 2 cm wide
+  - link: robot_front_left_wheel
+    contact: center
+    reason: Gazebo grips the 15 cm wide wheel cylinder at its inner edge, so the base turns in place at 1.19 of the command
+    source: Gazebo pose stream of the base turning in place, 1.1868 with the cylinder, 1.0234 at 2 cm wide
+  - link: robot_back_right_wheel
+    contact: center
+    reason: Gazebo grips the 15 cm wide wheel cylinder at its inner edge, so the base turns in place at 1.19 of the command
+    source: Gazebo pose stream of the base turning in place, 1.1868 with the cylinder, 1.0234 at 2 cm wide
+  - link: robot_back_left_wheel
+    contact: center
+    reason: Gazebo grips the 15 cm wide wheel cylinder at its inner edge, so the base turns in place at 1.19 of the command
+    source: Gazebo pose stream of the base turning in place, 1.1868 with the cylinder, 1.0234 at 2 cm wide

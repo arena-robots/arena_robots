@@ -263,6 +263,14 @@ def _link_poses(
     return poses
 
 
+def planar_mount(urdf: str, base_link: str, link: str) -> tuple[float, bool, float, float] | None:
+    """Bearing of `link`'s x axis from that of `base_link`, whether its z axis points down and its x and y in `base_link`, None for a link not below the base."""
+    pose = _link_poses(ET.fromstring(urdf), base_link).get(link)
+    if pose is None:
+        return None
+    return _rounded(math.atan2(float(pose[1, 0]), float(pose[0, 0]))), float(pose[2, 2]) < 0.0, _rounded(float(pose[0, 3])), _rounded(float(pose[1, 3]))
+
+
 def _collision_radius(link: ET.Element) -> float | None:
     for collision in link.findall("collision"):
         for shape in ("cylinder", "sphere"):
@@ -302,6 +310,17 @@ def wheel_joints(controller_type: str, params: Mapping[str, Any]) -> list[str]:
 def _joint_frames(root: ET.Element, base_link: str) -> dict[str, np.ndarray]:
     poses = _link_poses(root, base_link)
     return {str(joint.get("name")): poses[str(parent.get("link"))] @ _transform(joint.find("origin")) for joint in root.findall("joint") if (parent := joint.find("parent")) is not None and str(parent.get("link")) in poses}
+
+
+def _wheel_center(root: ET.Element, name: str) -> np.ndarray:
+    """Transform from a wheel joint to the center of its child link's round collision, where the wheel meets the ground."""
+    joint = next(j for j in root.findall("joint") if j.get("name") == name)
+    child = joint.find("child")
+    link = next((link for link in root.findall("link") if child is not None and link.get("name") == child.get("link")), None)
+    for collision in link.findall("collision") if link is not None else []:
+        if any(collision.find(f"geometry/{shape}") is not None for shape in ("cylinder", "sphere")):
+            return _transform(collision.find("origin"))
+    return np.eye(4)
 
 
 def _wheel_radius(root: ET.Element, names: Sequence[str]) -> float:
@@ -371,8 +390,14 @@ def drive_geometry(urdf: str, controller_type: str, params: Mapping[str, Any]) -
             raise ValueError(f"steering joints {steering} do not match the wheel joints {names} below {base_link}")
         places = [frames[name] for name in steering]
     else:
-        places = [frames[name] for name in names]
+        places = [frames[name] @ _wheel_center(root, name) for name in names]
     geometry: DriveGeometry = {"wheel_radius": radius, "wheel_positions_x": [_rounded(float(pose[0, 3])) for pose in places], "wheel_positions_y": [_rounded(float(pose[1, 3])) for pose in places]}
+    if controller_type == SWERVE_DRIVE:
+        contacts = [frames[name] @ _wheel_center(root, name) for name in names]
+        trails = [float(contact[0, 3] - pivot[0, 3]) for contact, pivot in zip(contacts, places, strict=True)]
+        if any(abs(trail) > _TOLERANCE for trail in trails):
+            raise ValueError(f"swerve wheels {names} trail their steering axes by {trails}, which the swerve controller does not model")
+        geometry["wheel_offsets"] = [_rounded(float(contact[1, 3] - pivot[1, 3])) for contact, pivot in zip(contacts, places, strict=True)]
     if controller_type == OMNI_DRIVE:
         joints = {str(joint.get("name")): joint for joint in root.findall("joint")}
         angles: list[float] = []

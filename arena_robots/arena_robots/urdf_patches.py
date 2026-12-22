@@ -20,6 +20,7 @@ if typing.TYPE_CHECKING:
 FILE_NAME = 'urdf_patches.yaml'
 LIMIT_KEYS = ('lower', 'upper', 'velocity', 'effort')
 _INERTIA_KEYS = ('ixx', 'ixy', 'ixz', 'iyy', 'iyz', 'izz')
+_CENTER_CONTACT_WIDTH = 0.001
 
 
 @attrs.frozen(kw_only=True)
@@ -53,6 +54,11 @@ class InertiaScale(Patch):
 
 @attrs.frozen(kw_only=True)
 class InertiaFromCollision(Patch):
+    link: str
+
+
+@attrs.frozen(kw_only=True)
+class CenterContact(Patch):
     link: str
 
 
@@ -111,6 +117,10 @@ def _parse_entry(entry: object, path: Path) -> Patch:
         return InertiaFromCollision(link=str(body['link']), **meta)
     if keys == {'link', 'collision'}:
         return _parse_collision(body['link'], body['collision'], path, meta)
+    if keys == {'link', 'contact'}:
+        if body['contact'] != 'center':
+            raise ValueError(f"{path}: contact of link {body['link']!r} must be center, got {body['contact']!r}")
+        return CenterContact(link=str(body['link']), **meta)
     if keys == {'total_mass'}:
         return TotalMass(mass=_positive(body['total_mass'], 'total_mass', path), **meta)
     if keys == {'joint', 'limit'}:
@@ -118,7 +128,7 @@ def _parse_entry(entry: object, path: Path) -> Patch:
         if not isinstance(limit, dict) or not limit or not set(limit) <= set(LIMIT_KEYS):
             raise ValueError(f"{path}: limit of joint {body['joint']!r} must be a mapping of {list(LIMIT_KEYS)}, got {limit!r}")
         return JointLimit(joint=str(body['joint']), limit={key: float(value) for key, value in limit.items()}, **meta)
-    raise ValueError(f"{path}: patch {entry!r} is none of link+mass, link+inertia_scale, link+inertia, link+collision, total_mass, joint+limit")
+    raise ValueError(f"{path}: patch {entry!r} is none of link+mass, link+inertia_scale, link+inertia, link+collision, link+contact, total_mass, joint+limit")
 
 
 def load(path: Path, variant: str | None = None) -> list[Patch]:
@@ -217,6 +227,14 @@ def _add_collision(link: ET.Element, patch: AddCollision) -> None:
     link.insert(last + 1, collision)
 
 
+def _center_contact(link: ET.Element, path: Path) -> None:
+    cylinders = link.findall('collision/geometry/cylinder')
+    if not cylinders:
+        raise ValueError(f"{path}: link {link.get('name')!r} has no cylinder collision to narrow")
+    for cylinder in cylinders:
+        cylinder.set('length', _format(_CENTER_CONTACT_WIDTH))
+
+
 def _format(value: float) -> str:
     return f'{value:.12g}'
 
@@ -253,6 +271,8 @@ def apply_patches(root: ET.Element, patches: Sequence[Patch], *, path: Path, pre
             _inertia_from_collision(_find(links, prefix + patch.link, 'link', path), path)
         elif isinstance(patch, AddCollision):
             _add_collision(_find(links, prefix + patch.link, 'link', path), patch)
+        elif isinstance(patch, CenterContact):
+            _center_contact(_find(links, prefix + patch.link, 'link', path), path)
         elif isinstance(patch, JointLimit):
             joint = _find(joints, prefix + patch.joint, 'joint', path)
             limit = joint.find('limit')

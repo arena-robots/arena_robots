@@ -118,13 +118,11 @@ def generate_launch_description():
             servers = [planner_server]
         else:
             lifecycle_nodes = full_lifecycle_nodes
-            # cmd_vel chain: controller -> cmd_vel_nav -> smoother -> cmd_vel_smoothed <- behaviors
-            #                cmd_vel_smoothed -> collision_monitor -> cmd_vel_monitored -> twist_unstamper -> cmd_vel (-> twist_stamper)
             servers = [
                 Server('nav2_controller', 'controller_server', remappings=(('cmd_vel', 'cmd_vel_nav'),)),
                 Server('nav2_smoother', 'smoother_server'),
                 planner_server,
-                Server('nav2_behaviors', 'behavior_server', remappings=(('cmd_vel', 'cmd_vel_smoothed'),)),
+                Server('nav2_behaviors', 'behavior_server', remappings=(('cmd_vel', 'cmd_vel_nav'),)),
                 Server('nav2_bt_navigator', 'bt_navigator'),
                 Server('nav2_waypoint_follower', 'waypoint_follower'),
                 Server('nav2_velocity_smoother', 'velocity_smoother', remappings=(('cmd_vel', 'cmd_vel_nav'), ('smoothed_cmd_vel', 'cmd_vel_smoothed'))),

@@ -32,6 +32,9 @@ _DEFAULT_LIDAR_RANGE = 10.0
 CLEARANCE_MARGIN = 0.25  # m
 FALLBACK_LINEAR_VEL = 0.5  # m/s
 FALLBACK_ANGULAR_VEL = 1.5  # rad/s
+FALLBACK_LINEAR_ACC = 2.5  # m/s^2
+FALLBACK_ANGULAR_ACC = 3.2  # rad/s^2
+LATERAL_VEL_THRESHOLD = 0.001  # m/s
 MPPI_TIME_STEPS = 56
 MPPI_MIN_PRUNE_DISTANCE = 1.7  # m
 MPPI_VX_STD = 0.2  # m/s
@@ -402,6 +405,12 @@ def mppi_speed_params(mobile: MobileSpec, nav2_params: dict[str, typing.Any]) ->
     }
 
 
+def _bounded_by_base(mobile: MobileSpec, axis: str, acceleration: float) -> float:
+    """`acceleration`, or the base's own limit on `axis` where that is lower."""
+    limits = mobile.limits
+    return acceleration if limits is None else min(acceleration, limits.acceleration.get(axis, math.inf))
+
+
 class Nav2KinematicsDerivedYAML(YAMLFileSubstitution):
     """Emit controller-agnostic velocity/acceleration keys from the top-level
     ``velocity_limits``/``acceleration_limits`` in the mobile section of caps.yaml, the
@@ -444,21 +453,21 @@ class Nav2KinematicsDerivedYAML(YAMLFileSubstitution):
             if vel.lateral is not None:
                 out['min_lateral_vel'] = vel.lateral.min
                 out['max_lateral_vel'] = vel.lateral.max
+                out['min_y_velocity_threshold'] = LATERAL_VEL_THRESHOLD
 
         if self._nav2_params is not None:
             with open(launch.utilities.perform_substitutions(context, self._nav2_params)) as f:
                 out.update(mppi_speed_params(mobile, yaml.safe_load(f)))
 
         acc = mobile.acceleration_limits
-        if acc is not None:
-            out['linear_acc'] = acc.linear
-            out['angular_acc'] = acc.angular
-            out['linear_decel'] = -acc.linear
-            out['angular_decel'] = -acc.angular
-            lateral_acc = acc.lateral if acc.lateral is not None else (acc.linear if vel is not None and vel.lateral is not None else None)
-            if lateral_acc is not None:
-                out['lateral_acc'] = lateral_acc
-                out['lateral_decel'] = -lateral_acc
+        linear_acc = acc.linear if acc is not None else _bounded_by_base(mobile, 'linear', FALLBACK_LINEAR_ACC)
+        angular_acc = acc.angular if acc is not None else _bounded_by_base(mobile, 'angular', FALLBACK_ANGULAR_ACC)
+        out.update(linear_acc=linear_acc, angular_acc=angular_acc, linear_decel=-linear_acc, angular_decel=-angular_acc)
+        lateral_acc = None if acc is None else acc.lateral
+        if lateral_acc is None and vel is not None and vel.lateral is not None:
+            lateral_acc = acc.linear if acc is not None else _bounded_by_base(mobile, 'lateral', FALLBACK_LINEAR_ACC)
+        if lateral_acc is not None:
+            out.update(lateral_acc=lateral_acc, lateral_decel=-lateral_acc)
 
         tmp = tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.yaml')
         yaml.dump(out if out else {}, tmp)

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 from arena_robots import urdf_facts
-from arena_robots.urdf_facts import body_height, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, total_mass, wheelbase
+from arena_robots.urdf_facts import body_height, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, planar_mount, total_mass, wheelbase
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
 ROBOTS_DIR = PKG / "robots"
@@ -148,6 +148,33 @@ def test_laser_block_of_unknown_frame_is_none() -> None:
     assert laser_block(_golden("jackal"), "no_such_link") is None
 
 
+@pytest.mark.parametrize(
+    ("robot", "base", "link", "yaw_deg", "flipped"),
+    [
+        ("jackal", "base_link", "lidar_link", 0.0, False),
+        ("turtlebot", "base_link", "rplidar_link", 90.0, False),
+        ("rbrobout", "robot_base_link", "robot_front_laser_link", 45.0, False),
+        ("rbkairos", "robot_base_link", "robot_front_laser_link", -45.0, True),
+        ("mpo700", "base_footprint", "front_laser_link", 45.3, True),
+    ],
+)
+def test_planar_mount_is_the_bearing_of_the_scanner_and_whether_it_hangs_upside_down(robot: str, base: str, link: str, yaw_deg: float, flipped: bool) -> None:
+    mount = planar_mount(_golden(robot), base, link)
+    assert mount is not None
+    assert math.degrees(mount[0]) == pytest.approx(yaw_deg, abs=0.1)
+    assert mount[1] is flipped
+
+
+def test_planar_mount_carries_the_place_of_the_scanner_on_the_base() -> None:
+    mount = planar_mount(_golden("rbkairos"), "robot_base_footprint", "robot_front_laser_link")
+    assert mount is not None
+    assert mount[2:] == pytest.approx((0.421, -0.327), abs=0.002)
+
+
+def test_planar_mount_of_unknown_link_is_none() -> None:
+    assert planar_mount(_golden("jackal"), "base_link", "no_such_link") is None
+
+
 def test_total_mass_sums_link_inertials() -> None:
     assert total_mass(_golden("jackal")) == pytest.approx(17.101, abs=1e-3)
     assert total_mass(_golden("boxer")) == pytest.approx(107.0, abs=1e-3)
@@ -177,7 +204,7 @@ def test_a_legged_robot_has_no_drive_controller(robot: str) -> None:
     assert drive_controller(yaml.safe_load((ROBOTS_DIR / robot / "control.yaml").read_text())) is None
 
 
-DERIVED_KEYS = frozenset({"wheel_radius", "wheel_separation", "wheel_positions_x", "wheel_positions_y", "wheel_angles", "kinematics.wheels_radius", "kinematics.sum_of_robot_center_projection_on_X_Y_axis", "wheelbase", "traction_track_width", "steering_track_width", "traction_wheels_radius"})
+DERIVED_KEYS = frozenset({"wheel_radius", "wheel_separation", "wheel_positions_x", "wheel_positions_y", "wheel_offsets", "wheel_angles", "kinematics.wheels_radius", "kinematics.sum_of_robot_center_projection_on_X_Y_axis", "wheelbase", "traction_track_width", "steering_track_width", "traction_wheels_radius"})
 WHEELED = sorted(path.name.removesuffix("_default.urdf") for path in GOLDEN_DIR.glob("*_default.urdf") if path.name not in ("a1_default.urdf", "go1_default.urdf", "g1_default.urdf", "h1_default.urdf", "h1_2_default.urdf"))
 
 
@@ -209,20 +236,28 @@ def test_rbrobout_mecanum_projection() -> None:
 
 
 def test_rbvogui_swerve_positions_are_the_steering_joints() -> None:
-    assert _geometry("rbvogui") == {"wheel_radius": 0.1165, "wheel_positions_x": [0.368, 0.368, -0.368, -0.368], "wheel_positions_y": [-0.235, 0.235, -0.235, 0.235]}
+    assert _geometry("rbvogui") == {"wheel_radius": 0.1165, "wheel_positions_x": [0.368, 0.368, -0.368, -0.368], "wheel_positions_y": [-0.235, 0.235, -0.235, 0.235], "wheel_offsets": [0.0, 0.0, 0.0, 0.0]}
 
 
 def test_mpo700_swerve_positions_are_the_caster_pivots_not_the_offset_wheels() -> None:
     geometry = _geometry("mpo700")
     assert geometry["wheel_positions_x"] == [0.24, 0.24, -0.24, -0.24]
     assert geometry["wheel_positions_y"] == [-0.18, 0.18, -0.18, 0.18]
+    assert geometry["wheel_offsets"] == [-0.045, -0.045, -0.045, -0.045]
 
 
-def test_rskomnidirectional_omni_geometry_is_the_wheel_joint_frames() -> None:
+def test_a_swerve_wheel_that_trails_its_steering_axis_raises() -> None:
+    kind, params = _drive("mpo700")
+    urdf = _golden("mpo700").replace('xyz="0.0 -0.045 -0.12"', 'xyz="0.02 -0.045 -0.12"', 1)
+    with pytest.raises(ValueError, match="trail their steering axes"):
+        drive_geometry(urdf, kind, params)
+
+
+def test_rskomnidirectional_omni_geometry_is_the_wheel_contact_centers() -> None:
     geometry = _geometry("rskomnidirectional")
     assert geometry["wheel_radius"] == pytest.approx(0.0345)
-    assert geometry["wheel_positions_x"] == pytest.approx([0.0235875, 0.0235875, -0.0472125], abs=1e-6)
-    assert geometry["wheel_positions_y"] == pytest.approx([0.0408763, -0.0408765, 0.0], abs=1e-6)
+    assert geometry["wheel_positions_x"] == pytest.approx([0.028587, 0.028588, -0.057212], abs=1e-6)
+    assert geometry["wheel_positions_y"] == pytest.approx([0.049537, -0.049537, 0.0], abs=1e-6)
     assert geometry["wheel_angles"] == pytest.approx([5 * math.pi / 6, math.pi / 6, 3 * math.pi / 2], abs=1e-5)
 
 

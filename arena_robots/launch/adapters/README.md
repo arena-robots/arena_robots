@@ -54,9 +54,8 @@ isolation: one dying nav2 node stops all nav2 nodes of that robot, and nothing r
 
 Velocity commands run through a chain of stamped topics inside nav2
 (`enable_stamped_cmd_vel` in [`nav2.yaml`](../../config/nav2/nav2.yaml)):
-`controller_server` -> `cmd_vel_nav` -> `velocity_smoother` ->
-`cmd_vel_smoothed` (where `behavior_server` also publishes) ->
-`collision_monitor` -> `cmd_vel_monitored` -> `twist_unstamper` -> `cmd_vel`.
+`controller_server` and `behavior_server` -> `cmd_vel_nav` -> `velocity_smoother` ->
+`cmd_vel_smoothed` -> `collision_monitor` -> `cmd_vel_monitored` -> `twist_unstamper` -> `cmd_vel`.
 `cmd_vel` stays the robot's public `Twist` topic. In `train_mode` the
 `collision_monitor` output goes to `cmd_vel_sink` and no `twist_unstamper`
 runs, so the RL agent's `cmd_vel` is the only command.

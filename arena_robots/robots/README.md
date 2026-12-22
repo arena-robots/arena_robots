@@ -246,7 +246,13 @@ under the shim, looks ahead as far as the base drives in 1.2 s at its current sp
 curves tighter than `${pursuit_slowdown_radius}`, top speed times 1.8 s and at least 0.9 m. The velocity smoother reads its lateral entries from
 `max_lateral_vel`, `min_lateral_vel`, `lateral_acc` and `lateral_decel`, 0 for a
 robot whose `velocity_limits` have no `lateral` (`lateral_acc` is the linear
-acceleration when only the velocity is lateral). The HATEB footprint model takes
+acceleration when only the velocity is lateral). Without `acceleration_limits`
+every controller and the smoother get 2.5 m/s^2 and 3.2 rad/s^2, each bounded by
+the base's own `limits.acceleration`. A base that drives
+sideways declares `lateral`: without it the DRL bridge passes sideways commands
+unbounded. With it the controllers read the sideways speed of the odometry, which
+below 0.5 m/s counts as 0 for every other base (`${min_y_velocity_threshold}`).
+Pure pursuit turns in place at `acceleration_limits.angular`. The HATEB footprint model takes
 `radius` and `footprint`, its `wheelbase` is the front to rear distance of the
 drive controller's wheel joints in the rendered URDF (1.0 without one), and
 slam_toolbox maps out to `laser.range`.
@@ -342,6 +348,7 @@ vertical extent of every link's collision geometry and sensor frames at zero joi
 - `link` plus `inertia_scale`.
 - `link` plus `inertia: from_collision`: the inertia tensor of the link's single box, cylinder or sphere collision at the link's mass, rotated by the collision `rpy`, about an inertial origin set to the collision origin. A link without exactly one such collision raises.
 - `link` plus `collision: {box: [x, y, z], xyz: [...], rpy: [...]}`: adds a box collision to the link (`xyz` and `rpy` default to zero), for geometry the vendor collision leaves out such as bumpers and fenders.
+- `link` plus `contact: center`: every cylinder collision of the link is narrowed to 1 mm about the same origin, so a wheel touches the ground under its center, where Gazebo grips a wide cylinder at one of its edges. A link without a cylinder collision raises.
 
 A family component (`arm/ur`) keys its entries under `variants:`, any other file lists them under `patches:`. Link and joint names are written as in the owner's own xacro, component names without the placement stem, and a name the render lacks raises.
 
@@ -448,13 +455,15 @@ An optional sibling `control.<sim>.yaml` (`sim` a `SimSimulator` value such as
 `gazebo`, `isaac` or `mujoco`) overlays `control.yaml` key by key in that
 simulator only, for a value the simulator's physics needs and the real robot
 does not. [`jackal/control.gazebo.yaml`](jackal/control.gazebo.yaml) sets the
-`wheel_separation_multiplier` Gazebo's skid steer turns at.
+`wheel_separation_multiplier` Gazebo's skid steer turns at, and
+[`husky/control.mujoco.yaml`](husky/control.mujoco.yaml) the one MuJoCo's turns at.
 
 The drive controller's limit values are not written in `control.yaml` either, only its `has_velocity_limits` and `has_acceleration_limits` flags per axis, the keys come from `mobile.limits` at spawn. The drive controller's `base_frame_id` and `odom_frame_id` are not written in `control.yaml` either, `effective_control_yaml` sets them from `base_frame` and `mobile.odom_frame` of the instance. The drive controller's geometry is not written in `control.yaml`: `wheel_radius`,
 `wheel_separation` (diff drive), `kinematics.wheels_radius` and
 `kinematics.sum_of_robot_center_projection_on_X_Y_axis` (mecanum),
 `wheel_positions_x`, `wheel_positions_y` (swerve at the steering joints, omni at
-the wheel joints) and `wheel_angles` (omni, the rolling direction of each wheel
+the wheel joints), `wheel_offsets` (swerve, each wheel's ground contact along its
+axle from the steering axis) and `wheel_angles` (omni, the rolling direction of each wheel
 axle) come from the URDF at spawn.
 
 Every simulator spawns a joint at the `initial_value` of its ros2_control
