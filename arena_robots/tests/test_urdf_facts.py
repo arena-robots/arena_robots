@@ -341,6 +341,66 @@ def test_outline_reads_ascii_stl_and_honors_mesh_scale(tmp_path: Path) -> None:
     assert max(x for x, _ in outline) == pytest.approx(2.0)
 
 
+_DAE = """<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema">
+  <library_geometries><geometry id="strip"><mesh>
+    <source id="strip-pos"><float_array count="9">0 -0.1 0 0.5 -0.1 0 0.5 0.1 0</float_array></source>
+    <vertices id="strip-vtx"><input semantic="POSITION" source="#strip-pos"/></vertices>
+  </mesh></geometry></library_geometries>
+  <library_nodes><node id="part"><translate>1 0 0</translate><instance_geometry url="#strip"/></node></library_nodes>
+  {scene}
+</COLLADA>"""
+_SHOWN = '<scene><instance_visual_scene url="#scene"/></scene>'
+
+
+@pytest.mark.parametrize(
+    ("nodes", "extent"),
+    [
+        pytest.param('<node><matrix>0 -1 0 0 1 0 0 2 0 0 1 0 0 0 0 1</matrix><instance_geometry url="#strip"/></node>', (-0.1, 0.1, 2.0, 2.5), id="matrix"),
+        pytest.param('<node><translate>0 2 0</translate><rotate>0 0 1 90</rotate><scale>2 1 1</scale><instance_geometry url="#strip"/></node>', (-0.1, 0.1, 2.0, 3.0), id="steps"),
+        pytest.param('<node><translate>0 2 0</translate><node><translate>3 0 0</translate><instance_geometry url="#strip"/></node></node>', (3.0, 3.5, 1.9, 2.1), id="nested"),
+        pytest.param('<node><translate>0 2 0</translate><instance_node url="#part"/></node>', (1.0, 1.5, 1.9, 2.1), id="instanced"),
+    ],
+)
+def test_a_collada_mesh_is_read_where_its_scene_places_it(nodes: str, extent: tuple[float, float, float, float], tmp_path: Path) -> None:
+    mesh = tmp_path / "strip.dae"
+    scene = f'<library_visual_scenes><visual_scene id="scene">{nodes}</visual_scene></library_visual_scenes>{_SHOWN}'
+    mesh.write_text(_DAE.replace("{scene}", scene))
+    outline = collision_outline(f'<robot name="r"><link name="base_link"><collision><geometry><mesh filename="file://{mesh}"/></geometry></collision></link></robot>', "base_link")
+    assert outline is not None
+    xs, ys = zip(*outline, strict=True)
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx(extent)
+
+
+def test_a_collada_mesh_without_a_scene_keeps_its_stored_vertices(tmp_path: Path) -> None:
+    mesh = tmp_path / "strip.dae"
+    mesh.write_text(_DAE.replace("{scene}", ""))
+    outline = collision_outline(_urdf_with_mesh(mesh), "base_link")
+    assert outline is not None
+    assert max(x for x, _ in outline) == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize(
+    ("steering", "wheel_axis", "front"),
+    [
+        pytest.param('type="revolute"><axis xyz="0 0 1"/>', "0 1 0", 0.7, id="steered"),
+        pytest.param('type="continuous"><axis xyz="0 0 1"/>', "0 1 0", 0.7, id="swerve"),
+        pytest.param('type="revolute"><axis xyz="0 1 0"/>', "0 1 0", 0.5, id="leg"),
+        pytest.param('type="revolute"><axis xyz="0 0 1"/>', "0 0 1", 0.5, id="wrist"),
+    ],
+)
+def test_outline_includes_a_wheel_behind_a_steering_joint(steering: str, wheel_axis: str, front: float) -> None:
+    urdf = f"""<robot name="r">
+      <link name="base_link"><collision><geometry><box size="1 0.5 0.2"/></geometry></collision></link>
+      <link name="knuckle"/>
+      <link name="wheel"><collision><geometry><box size="0.4 0.1 0.4"/></geometry></collision></link>
+      <joint name="steer" {steering}<parent link="base_link"/><child link="knuckle"/><origin xyz="0.5 0 0"/></joint>
+      <joint name="roll" type="continuous"><axis xyz="{wheel_axis}"/><parent link="knuckle"/><child link="wheel"/></joint>
+    </robot>"""
+    outline = collision_outline(urdf, "base_link")
+    assert outline is not None
+    assert max(x for x, _ in outline) == pytest.approx(front)
+
+
 def test_outline_skips_unknown_mesh_format_with_a_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     mesh = tmp_path / "shape.obj"
     mesh.write_text("v 0 0 0\n")

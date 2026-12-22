@@ -50,6 +50,14 @@ def test_effective_caps_and_fall_limits(robot: str) -> None:
     assert caps.warnings() == []
 
 
+@pytest.mark.parametrize("robot", FALL_LIMITS)
+def test_the_body_outline_is_the_footprint_of_the_standing_pose(robot: str) -> None:
+    pytest.importorskip("xacro", reason="xacro CLI required to render URDF")
+    caps = RobotIdentifier(robot).resolve_sync().effective_caps({})
+    assert caps.body.outline is not None
+    assert caps.mobile.footprint == [[round(x, 4), round(y, 4)] for x, y in caps.body.outline]
+
+
 def test_the_rl_lab_variant_clamps_the_discrete_turns_to_its_yaw_limit() -> None:
     pytest.importorskip("xacro", reason="xacro CLI required to render URDF")
     view = RobotIdentifier("g1").resolve_sync()

@@ -285,3 +285,9 @@ def test_center_contact_without_a_cylinder_collision_raises(tmp_path: Path) -> N
     view = _robot(tmp_path, CENTER_CONTACT, _shapes(BOX))
     with pytest.raises(ValueError, match=f"{urdf_patches.FILE_NAME}.*base_link.*cylinder"):
         canonical(view, {})
+
+
+def test_the_render_without_contact_keeps_the_full_wheel_cylinder(tmp_path: Path) -> None:
+    view = _robot(tmp_path, CENTER_CONTACT, _shapes(CYLINDER))
+    (shape,) = ET.fromstring(canonical(view, {}, contact=False)).find("link/collision/geometry")
+    assert (shape.tag, shape.get("length")) == ("cylinder", "0.4")
