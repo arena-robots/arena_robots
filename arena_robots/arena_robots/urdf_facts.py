@@ -227,19 +227,27 @@ def _joint_tree(root: ET.Element) -> dict[str, list[tuple[ET.Element, str]]]:
     return children
 
 
+def _rotation(axis: np.ndarray, angle: float) -> np.ndarray:
+    x, y, z = axis / np.linalg.norm(axis)
+    cross = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + math.sin(angle) * cross + (1.0 - math.cos(angle)) * cross @ cross
+
+
+def _axis(joint: ET.Element) -> np.ndarray:
+    element = joint.find("axis")
+    axis = np.array(_floats((None if element is None else element.get("xyz")) or "1 0 0", 3))
+    return axis / np.linalg.norm(axis)
+
+
 def _motion(joint: ET.Element, position: float) -> np.ndarray:
     matrix = np.eye(4)
     kind = joint.get("type")
     if kind not in ("revolute", "continuous", "prismatic") or position == 0.0:
         return matrix
-    axis_element = joint.find("axis")
-    axis = np.array(_floats((None if axis_element is None else axis_element.get("xyz")) or "1 0 0", 3))
-    axis = axis / np.linalg.norm(axis)
     if kind == "prismatic":
-        matrix[:3, 3] = axis * position
+        matrix[:3, 3] = _axis(joint) * position
         return matrix
-    cross = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
-    matrix[:3, :3] = np.eye(3) + math.sin(position) * cross + (1.0 - math.cos(position)) * cross @ cross
+    matrix[:3, :3] = _rotation(_axis(joint), position)
     return matrix
 
 
@@ -483,19 +491,65 @@ def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+def _dae_transform(node: ET.Element) -> np.ndarray:
+    matrix = np.eye(4)
+    for element in node:
+        kind = _local_name(element.tag)
+        if kind not in ("matrix", "translate", "rotate", "scale"):
+            continue
+        values = np.array((element.text or "").split(), dtype=float)
+        step = np.eye(4)
+        if kind == "matrix":
+            step = values.reshape(4, 4)
+        elif kind == "translate":
+            step[:3, 3] = values
+        elif kind == "rotate":
+            step[:3, :3] = _rotation(values[:3], math.radians(values[3]))
+        else:
+            step[:3, :3] = np.diag(values)
+        matrix = matrix @ step
+    return matrix
+
+
+def _dae_placements(node: ET.Element, pose: np.ndarray, nodes: Mapping[str | None, ET.Element]) -> list[tuple[str, np.ndarray]]:
+    """Id and pose of every geometry a COLLADA node and the nodes below it place."""
+    placed = pose @ _dae_transform(node)
+    out: list[tuple[str, np.ndarray]] = []
+    for element in node:
+        kind = _local_name(element.tag)
+        target = str(element.get("url")).lstrip("#")
+        if kind == "node":
+            out.extend(_dae_placements(element, placed, nodes))
+        elif kind == "instance_node" and target in nodes:
+            out.extend(_dae_placements(nodes[target], placed, nodes))
+        elif kind == "instance_geometry":
+            out.append((target, placed))
+    return out
+
+
+def _dae_geometry(geometry: ET.Element) -> np.ndarray:
+    sources = {element.get("id"): element for element in geometry.iter() if _local_name(element.tag) == "source"}
+    points = [np.zeros((0, 3))]
+    for vertices in (element for element in geometry.iter() if _local_name(element.tag) == "vertices"):
+        for entry in (element for element in vertices if _local_name(element.tag) == "input" and element.get("semantic") == "POSITION"):
+            source = sources.get(str(entry.get("source")).lstrip("#"))
+            if source is None:
+                continue
+            for array in (element for element in source if _local_name(element.tag) == "float_array"):
+                points.append(np.array((array.text or "").split(), dtype=float).reshape(-1, 3))
+    return np.vstack(points)
+
+
 def _dae_vertices(data: bytes) -> np.ndarray | None:
+    """Vertices of a COLLADA file where its scene places them, unplaced ones as stored for a file without a scene."""
     root = ET.fromstring(data)
-    sources = {element.get("id"): element for element in root.iter() if _local_name(element.tag) == "source"}
-    points: list[np.ndarray] = []
-    for mesh in (element for element in root.iter() if _local_name(element.tag) == "mesh"):
-        for vertices in (element for element in mesh if _local_name(element.tag) == "vertices"):
-            for entry in (element for element in vertices if _local_name(element.tag) == "input" and element.get("semantic") == "POSITION"):
-                source = sources.get(str(entry.get("source")).lstrip("#"))
-                if source is None:
-                    continue
-                for array in (element for element in source if _local_name(element.tag) == "float_array"):
-                    points.append(np.array((array.text or "").split(), dtype=float).reshape(-1, 3))
-    return np.vstack(points) if points else None
+    geometries = {str(element.get("id")): _dae_geometry(element) for element in root.iter() if _local_name(element.tag) == "geometry"}
+    nodes = {element.get("id"): element for element in root.iter() if _local_name(element.tag) == "node"}
+    shown = {str(element.get("url")).lstrip("#") for element in root.iter() if _local_name(element.tag) == "instance_visual_scene"}
+    scenes = [element for element in root.iter() if _local_name(element.tag) == "visual_scene" and str(element.get("id")) in shown]
+    placements = [placement for scene in scenes for placement in _dae_placements(scene, np.eye(4), nodes)] or [(name, np.eye(4)) for name in geometries]
+    points = [geometries[name] @ pose[:3, :3].T + pose[:3, 3] for name, pose in placements if name in geometries]
+    return np.vstack(points) if any(map(len, points)) else None
 
 
 def _mesh_vertices(uri: str, resolver: Callable[[str], Path | None]) -> np.ndarray | None:
