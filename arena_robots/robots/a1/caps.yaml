@@ -3,7 +3,7 @@ mobile:
   odom_frame: odom
   climbs: [stairs]
 
-  footprint_padding: 0.23
+  footprint_padding: 0.26
 
   polygons_dict:
     StopPolygon:
