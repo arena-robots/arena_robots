@@ -462,7 +462,8 @@ The drive controller's limit values are not written in `control.yaml` either, on
 `wheel_separation` (diff drive), `kinematics.wheels_radius` and
 `kinematics.sum_of_robot_center_projection_on_X_Y_axis` (mecanum),
 `wheel_positions_x`, `wheel_positions_y` (swerve at the steering joints, omni at
-the wheel joints) and `wheel_angles` (omni, the rolling direction of each wheel
+the wheel joints), `wheel_offsets` (swerve, each wheel's ground contact along its
+axle from the steering axis) and `wheel_angles` (omni, the rolling direction of each wheel
 axle) come from the URDF at spawn.
 
 Every simulator spawns a joint at the `initial_value` of its ros2_control

@@ -204,7 +204,7 @@ def test_a_legged_robot_has_no_drive_controller(robot: str) -> None:
     assert drive_controller(yaml.safe_load((ROBOTS_DIR / robot / "control.yaml").read_text())) is None
 
 
-DERIVED_KEYS = frozenset({"wheel_radius", "wheel_separation", "wheel_positions_x", "wheel_positions_y", "wheel_angles", "kinematics.wheels_radius", "kinematics.sum_of_robot_center_projection_on_X_Y_axis", "wheelbase", "traction_track_width", "steering_track_width", "traction_wheels_radius"})
+DERIVED_KEYS = frozenset({"wheel_radius", "wheel_separation", "wheel_positions_x", "wheel_positions_y", "wheel_offsets", "wheel_angles", "kinematics.wheels_radius", "kinematics.sum_of_robot_center_projection_on_X_Y_axis", "wheelbase", "traction_track_width", "steering_track_width", "traction_wheels_radius"})
 WHEELED = sorted(path.name.removesuffix("_default.urdf") for path in GOLDEN_DIR.glob("*_default.urdf") if path.name not in ("a1_default.urdf", "go1_default.urdf", "g1_default.urdf", "h1_default.urdf", "h1_2_default.urdf"))
 
 
@@ -236,13 +236,21 @@ def test_rbrobout_mecanum_projection() -> None:
 
 
 def test_rbvogui_swerve_positions_are_the_steering_joints() -> None:
-    assert _geometry("rbvogui") == {"wheel_radius": 0.1165, "wheel_positions_x": [0.368, 0.368, -0.368, -0.368], "wheel_positions_y": [-0.235, 0.235, -0.235, 0.235]}
+    assert _geometry("rbvogui") == {"wheel_radius": 0.1165, "wheel_positions_x": [0.368, 0.368, -0.368, -0.368], "wheel_positions_y": [-0.235, 0.235, -0.235, 0.235], "wheel_offsets": [0.0, 0.0, 0.0, 0.0]}
 
 
 def test_mpo700_swerve_positions_are_the_caster_pivots_not_the_offset_wheels() -> None:
     geometry = _geometry("mpo700")
     assert geometry["wheel_positions_x"] == [0.24, 0.24, -0.24, -0.24]
     assert geometry["wheel_positions_y"] == [-0.18, 0.18, -0.18, 0.18]
+    assert geometry["wheel_offsets"] == [-0.045, -0.045, -0.045, -0.045]
+
+
+def test_a_swerve_wheel_that_trails_its_steering_axis_raises() -> None:
+    kind, params = _drive("mpo700")
+    urdf = _golden("mpo700").replace('xyz="0.0 -0.045 -0.12"', 'xyz="0.02 -0.045 -0.12"', 1)
+    with pytest.raises(ValueError, match="trail their steering axes"):
+        drive_geometry(urdf, kind, params)
 
 
 def test_rskomnidirectional_omni_geometry_is_the_wheel_contact_centers() -> None:

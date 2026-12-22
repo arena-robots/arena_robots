@@ -392,6 +392,12 @@ def drive_geometry(urdf: str, controller_type: str, params: Mapping[str, Any]) -
     else:
         places = [frames[name] @ _wheel_center(root, name) for name in names]
     geometry: DriveGeometry = {"wheel_radius": radius, "wheel_positions_x": [_rounded(float(pose[0, 3])) for pose in places], "wheel_positions_y": [_rounded(float(pose[1, 3])) for pose in places]}
+    if controller_type == SWERVE_DRIVE:
+        contacts = [frames[name] @ _wheel_center(root, name) for name in names]
+        trails = [float(contact[0, 3] - pivot[0, 3]) for contact, pivot in zip(contacts, places, strict=True)]
+        if any(abs(trail) > _TOLERANCE for trail in trails):
+            raise ValueError(f"swerve wheels {names} trail their steering axes by {trails}, which the swerve controller does not model")
+        geometry["wheel_offsets"] = [_rounded(float(contact[1, 3] - pivot[1, 3])) for contact, pivot in zip(contacts, places, strict=True)]
     if controller_type == OMNI_DRIVE:
         joints = {str(joint.get("name")): joint for joint in root.findall("joint")}
         angles: list[float] = []
