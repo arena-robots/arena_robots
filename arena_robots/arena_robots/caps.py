@@ -1237,7 +1237,8 @@ def _mobile_sanity(mobile: MobileSpec) -> list[str]:
         accelerations += [(f'acceleration_limits.{axis}', v) for axis, v in (('linear', acceleration.linear), ('angular', acceleration.angular), ('lateral', acceleration.lateral)) if v is not None]
     if limits is not None:
         accelerations += [(f'limits.acceleration.{axis}', v) for axis, v in limits.acceleration.items()]
-    issues += [f'{name} is {v}, not positive' for name, v in accelerations if not v > 0]
+    if mobile.drive:
+        issues += [f'{name} is {v}, not positive' for name, v in accelerations if not v > 0]
     radius = mobile.radius
     if radius is not None and not radius > 0:
         issues.append(f'radius is {radius}, not positive')

@@ -108,6 +108,10 @@ class TestSanity:
         caps = _caps(tmp_path, {"mobile.acceleration_limits.linear": 0.0})
         assert "mobile: acceleration_limits.linear is 0.0, not positive" in caps.warnings()
 
+    def test_a_base_that_does_not_drive_may_have_zero_acceleration(self, tmp_path: Path):
+        caps = _caps(tmp_path, {"mobile.acceleration_limits.linear": 0.0}, drive=False)
+        assert not any("not positive" in w for w in caps.warnings())
+
     def test_non_positive_radius_warns(self, tmp_path: Path):
         caps = _caps(tmp_path, {"mobile.radius": -0.1})
         assert "mobile: radius is -0.1, not positive" in caps.warnings()
