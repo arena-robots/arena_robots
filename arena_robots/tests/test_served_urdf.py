@@ -14,6 +14,7 @@ from arena_robots.served_urdf import (
     SENSOR_KINDS,
     _ensure_effort_state,
     _lock_passive_joints,
+    _name_materials,
     _patch_sensor_topics,
     _strip_sensors,
     _strip_unregistered_ros2_control,
@@ -408,3 +409,45 @@ def test_every_robot_serves_noiseless_sensors(robot, require_installed):
     for parent, element in noise_elements(noisy, SENSOR_KINDS):
         parent.remove(element)
     assert ET.tostring(quiet) == ET.tostring(noisy)
+
+
+def _materials(root: ET.Element) -> list[tuple[str | None, str | None]]:
+    return [(m.get("name"), None if (color := m.find("color")) is None else color.get("rgba")) for m in root.iter("material")]
+
+
+def test_unnamed_materials_get_one_name_per_color():
+    root = ET.fromstring('<robot name="x"><link name="a"><visual><material name=""><color rgba="0.1 0.1 0.1 1"/></material></visual><visual><material><color rgba="1 1 1 1"/></material></visual><visual><material name=""><color rgba="0.1 0.1 0.1 1"/></material></visual></link></robot>')
+    _name_materials(root)
+    assert _materials(root) == [("material_1", "0.1 0.1 0.1 1"), ("material_2", "1 1 1 1"), ("material_1", "0.1 0.1 0.1 1")]
+
+
+def test_a_name_with_two_colors_keeps_the_first_and_renames_the_other():
+    root = ET.fromstring('<robot name="x"><material name="grey"><color rgba="0.2 0.2 0.2 1"/></material><material name="grey_1"><color rgba="0 0 1 1"/></material><link name="a"><visual><material name="grey"><color rgba="0.5 0.5 0.5 1"/></material></visual><visual><material name="grey"/></visual></link></robot>')
+    _name_materials(root)
+    assert _materials(root) == [("grey", "0.2 0.2 0.2 1"), ("grey_1", "0 0 1 1"), ("grey_2", "0.5 0.5 0.5 1"), ("grey", None)]
+
+
+def test_a_top_level_material_keeps_its_name_over_an_earlier_inline_one():
+    root = ET.fromstring('<robot name="x"><link name="a"><visual><material name="orange"><color rgba="0.75 0.75 0.75 1"/></material></visual></link><link name="b"><visual><material name="orange"/></visual></link><material name="orange"><color rgba="1 0.42 0.04 1"/></material></robot>')
+    _name_materials(root)
+    assert _materials(root) == [("orange_1", "0.75 0.75 0.75 1"), ("orange", None), ("orange", "1 0.42 0.04 1")]
+
+
+def test_materials_with_names_of_their_own_stay_as_written():
+    text = '<robot name="x"><material name="red"><color rgba="1 0 0 1"/></material><link name="a"><visual><material name="red"><color rgba="1 0 0 1"/></material></visual><visual><material name=""/></visual></link></robot>'
+    root = ET.fromstring(text)
+    _name_materials(root)
+    assert ET.tostring(root, encoding="unicode") == ET.tostring(ET.fromstring(text), encoding="unicode")
+
+
+@pytest.mark.parametrize("robot", ALL_ROBOTS)
+def test_every_robot_gives_each_material_color_its_own_name(robot, require_installed):
+    pytest.importorskip("xacro")
+    require_installed(robot)
+    root = ET.fromstring(canonical(RobotIdentifier(robot).resolve_sync(), {}))
+    colors: dict[str, set[str | None]] = {}
+    for name, rgba in _materials(root):
+        if rgba is not None:
+            assert name, f"{robot}: a material with color {rgba} has no name"
+            colors.setdefault(name, set()).add(rgba)
+    assert {name: rgbas for name, rgbas in colors.items() if len(rgbas) > 1} == {}

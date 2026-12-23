@@ -301,6 +301,32 @@ def _inject_ros2_control_joints(root: ET.Element, joints: Sequence[dict]) -> Non
             root.remove(tag)
 
 
+def _material_body(material: ET.Element) -> tuple[str | None, str | None]:
+    color = material.find("color")
+    texture = material.find("texture")
+    return (color.get("rgba") if color is not None else None, texture.get("filename") if texture is not None else None)
+
+
+def _name_materials(root: ET.Element) -> None:
+    """Gives every material that carries a color or texture a name of its own, so importers that key materials by name keep each color."""
+    top = [m for m in root.findall("material") if _material_body(m) != (None, None)]
+    defined = top + [m for m in root.iter("material") if _material_body(m) != (None, None) and m not in top]
+    taken = {m.get("name") for m in root.iter("material") if m.get("name")}
+    names: dict[tuple[str, tuple[str | None, str | None]], str] = {}
+    first: dict[str, tuple[str | None, str | None]] = {}
+    for material in defined:
+        name, body = material.get("name") or "", _material_body(material)
+        if name and first.setdefault(name, body) == body:
+            continue
+        if (name, body) not in names:
+            stem, index = name or "material", 1
+            while f"{stem}_{index}" in taken:
+                index += 1
+            names[name, body] = f"{stem}_{index}"
+            taken.add(names[name, body])
+        material.set("name", names[name, body])
+
+
 def _absolute_mesh_uris(root: ET.Element, base_dir: str) -> None:
     for elem in root.iter():
         if 'filename' not in elem.attrib:
@@ -398,6 +424,7 @@ def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict
         resolved = apply_frame_overrides(resolved, frames or {})
     root = _render_xacro(view, resolved, xacro_args)
     urdf_patches.apply(root, view, resolved, contact=contact)
+    _name_materials(root)
     return root, _control_joints(view, resolved)
 
 
