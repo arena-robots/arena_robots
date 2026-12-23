@@ -166,6 +166,15 @@ def fill_frames(sensors: Sequence[SensorSpec], urdf: Callable[[], str]) -> list[
     return filled
 
 
+def plugin_command_rows(urdf: str, prefix: str) -> list[tuple[str, str, str, str]]:
+    """Twist inputs of Gazebo's kinematic and multicopter control systems."""
+    from arena_robots.urdf_facts import model_plugins
+
+    if model_plugins(urdf, 'gz-sim-velocity-control-system', 'gz-sim-multicopter-control-system'):
+        return [(f'{prefix}/cmd_vel', 'cmd_vel', 'geometry_msgs/msg/Twist', 'gz.msgs.Twist')]
+    return []
+
+
 def plugin_bridge_rows(urdf: str, prefix: str) -> list[tuple[str, str, str, str]]:
     """(gz_topic, ros_topic, ros_type, gz_type) for the model's odometry and pose publisher plugins, direction gz->ros."""
     rows: list[tuple[str, str, str, str]] = []

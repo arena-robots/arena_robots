@@ -102,7 +102,9 @@ class _GoalWindowHandler(_PassthroughHandler):
                     fb.current_pose = pose
                     fb.distance_remaining = distance
                     goal_handle.publish_feedback(fb)
-                    if distance <= tolerance and self._yaw_ok(pose, arena_goal):
+                    dz = abs(pose.pose.position.z - arena_goal.target.pose.position.z)
+                    height_ok = arena_goal.height_tolerance <= 0.0 or dz <= arena_goal.height_tolerance
+                    if distance <= tolerance and height_ok and self._yaw_ok(pose, arena_goal):
                         goal_handle.succeed()
                         result.status = GotoPose.Result.STATUS_SUCCEEDED
                         result.reason = ""
