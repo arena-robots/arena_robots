@@ -108,7 +108,7 @@ mobile:                       # required, flat
   climbs: [stairs]            # optional, default []
   fall: {min_height: 0.5, max_roll: 0.8, max_pitch: 0.8}   # optional, m and rad, a walking base only
 
-  footprint_padding: 0.1      # optional
+  footprint_padding: 0.1      # optional, m on every side, or {front, back, side} in m
   inflation_radius: 0.9       # optional, default: outer radius of the padded footprint or radius, + 0.4
   polygons_dict:
     StopPolygon: {type: polygon, points: [...], action_type: stop}

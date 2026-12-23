@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -17,7 +18,7 @@ from arena_robots.bringup.mobile.rosnav_rl import (
     range_mismatches,
     saved_action_ranges,
 )
-from arena_robots.caps import MobileSpec
+from arena_robots.caps import INFLATION_MARGIN, MobileSpec
 from arena_robots.nav2 import Nav2CollisionDerivedYAML, Nav2KinematicsDerivedYAML
 from arena_robots.request import InstanceRequest
 from arena_robots.Robot import RobotView
@@ -106,6 +107,43 @@ def test_nav2_collision_follows_the_overridden_mobile_file(tmp_path: Path, write
         mobile_file.unlink()
     assert derived["footprint_padding"] == 0.3
     assert derived["inflation_radius"] == pytest.approx(plain["inflation_radius"] + 0.2)
+
+
+def test_per_side_padding_reaches_nav2_as_the_padded_polygon_with_no_padding(tmp_path: Path) -> None:
+    mobile_file = tmp_path / "mobile.yaml"
+    mobile_file.write_text(yaml.safe_dump({**MOBILE, "footprint_padding": {"front": 0.1, "back": 0.3, "side": 0.05}}))
+    derived = _derived(Nav2CollisionDerivedYAML, mobile_file)
+    assert yaml.safe_load(derived["footprint"]) == [[0.3, 0.15], [0.3, -0.15], [-0.5, -0.15], [-0.5, 0.15]]
+    assert derived["footprint_padding"] == 0.0
+    assert derived["inflation_radius"] == pytest.approx(math.hypot(0.5, 0.15) + INFLATION_MARGIN)
+
+
+def test_equal_per_side_padding_reaches_nav2_as_one_number(tmp_path: Path) -> None:
+    plain_file, sides_file = tmp_path / "plain.yaml", tmp_path / "sides.yaml"
+    plain_file.write_text(yaml.safe_dump(MOBILE))
+    sides_file.write_text(yaml.safe_dump({**MOBILE, "footprint_padding": {"front": 0.1, "back": 0.1, "side": 0.1}}))
+    assert _derived(Nav2CollisionDerivedYAML, sides_file) == _derived(Nav2CollisionDerivedYAML, plain_file)
+
+
+def test_per_side_padding_without_every_side_names_the_keys(tmp_path: Path) -> None:
+    mobile = MobileSpec(path=tmp_path / "mobile.yaml", raw={**MOBILE, "footprint_padding": {"front": 0.1, "back": 0.3}})
+    with pytest.raises(ValueError, match="'back', 'front', 'side'"):
+        mobile.footprint_padding
+
+
+def test_per_side_padding_reaches_nav2_padded_when_the_footprint_is_written_as_text(tmp_path: Path) -> None:
+    mobile_file = tmp_path / "mobile.yaml"
+    mobile_file.write_text(yaml.safe_dump({**MOBILE, "footprint": str(MOBILE["footprint"]), "footprint_padding": {"front": 0.1, "back": 0.3, "side": 0.05}}))
+    derived = _derived(Nav2CollisionDerivedYAML, mobile_file)
+    assert yaml.safe_load(derived["footprint"]) == [[0.3, 0.15], [0.3, -0.15], [-0.5, -0.15], [-0.5, 0.15]]
+    assert derived["footprint_padding"] == 0.0
+
+
+def test_per_side_padding_on_a_robot_without_a_footprint_names_the_key(tmp_path: Path) -> None:
+    raw = {key: value for key, value in MOBILE.items() if key != "footprint"}
+    mobile = MobileSpec(path=tmp_path / "mobile.yaml", raw={**raw, "radius": 0.3, "footprint_padding": {"front": 0.1, "back": 0.3, "side": 0.05}})
+    with pytest.raises(ValueError, match="footprint_padding: front, back and side need a footprint polygon"):
+        mobile.nav2_footprint
 
 
 def test_nav2_launch_passes_the_effective_mobile_file_when_mobile_is_overridden(tmp_path: Path, write_urdf: Callable[..., None]) -> None:

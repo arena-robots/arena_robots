@@ -266,6 +266,36 @@ class LaserAngle:
     increment: float
 
 
+@attrs.define(frozen=True)
+class FootprintPadding:
+    """`footprint_padding` of the mobile cap in m: one number for every side, or `{front, back, side}`."""
+
+    front: float
+    back: float
+    side: float
+
+    @classmethod
+    def parse(cls, value: object) -> FootprintPadding:
+        if isinstance(value, dict):
+            keys = {'front', 'back', 'side'}
+            if set(value) != keys:
+                raise ValueError(f"footprint_padding: a mapping needs exactly the keys {sorted(keys)}; got {sorted(value)}")
+            return cls(front=float(value['front']), back=float(value['back']), side=float(value['side']))
+        if isinstance(value, bool) or not isinstance(value, int | float | str):
+            raise ValueError(f"footprint_padding: must be a number or a mapping of front, back and side; got {type(value).__name__}")
+        uniform = float(value)
+        return cls(front=uniform, back=uniform, side=uniform)
+
+    @property
+    def uniform(self) -> float | None:
+        """The padding when every side has the same, else None."""
+        return self.front if self.front == self.back == self.side else None
+
+    def pad(self, footprint: list[list[float]]) -> list[list[float]]:
+        """`footprint` with every vertex moved outward along x and y as nav2 pads, front for x > 0, back for x < 0, side for y != 0."""
+        return [[round(x + (self.front if x > 0 else -self.back if x < 0 else 0.0), 6), round(y + math.copysign(self.side, y) if y else 0.0, 6)] for x, y in footprint]
+
+
 @attrs.define(slots=False)
 class LaserSpec:
     """Laser scanner geometry, consumed by both nav2 AMCL and RL observation stacks."""
@@ -537,9 +567,27 @@ class MobileSpec(CapConfig):
         return [[float(c) for c in pt] for pt in v]
 
     @property
-    def footprint_padding(self) -> float | None:
+    def footprint_padding(self) -> FootprintPadding | None:
         v = self.raw.get('footprint_padding')
-        return None if v is None else float(v)
+        return None if v is None else FootprintPadding.parse(v)
+
+    @property
+    def nav2_footprint(self) -> tuple[list[list[float]] | None, float | None]:
+        """Footprint and padding as nav2 takes them: the footprint and a uniform padding, or the footprint padded per side and 0."""
+        footprint, padding = self.footprint, self.footprint_padding
+        if padding is None:
+            return footprint, None
+        if padding.uniform is not None:
+            return footprint, padding.uniform
+        if not footprint:
+            raise ValueError(f"{self.path}: footprint_padding: front, back and side need a footprint polygon, this robot has none, give one number instead")
+        return padding.pad(footprint), 0.0
+
+    @property
+    def padded_radius(self) -> float | None:
+        """Outer radius of the padded footprint about the base origin, None without a footprint."""
+        footprint, padding = self.nav2_footprint
+        return max(math.hypot(x, y) for x, y in footprint) + (padding or 0.0) if footprint else None
 
     @property
     def inflation_radius(self) -> float | None:
@@ -547,8 +595,8 @@ class MobileSpec(CapConfig):
         v = self.raw.get('inflation_radius')
         if v is not None:
             return float(v)
-        footprint = self.footprint
-        outer = [max(math.hypot(x, y) for x, y in footprint) + (self.footprint_padding or 0.0)] if footprint else []
+        padded = self.padded_radius
+        outer = [padded] if padded is not None else []
         if self.radius is not None:
             outer.append(self.radius)
         return max(outer) + INFLATION_MARGIN if outer else None

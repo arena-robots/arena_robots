@@ -539,11 +539,11 @@ class Nav2CollisionDerivedYAML(YAMLFileSubstitution):
 
         out: dict[str, typing.Any] = {}
 
-        footprint_raw = raw.get('footprint')
-        if isinstance(footprint_raw, list):
-            out['footprint'] = stringify_float_matrix([[float(c) for c in pt] for pt in footprint_raw])
+        footprint, padding = mobile.nav2_footprint
+        sides = mobile.footprint_padding is not None and mobile.footprint_padding.uniform is None
+        if footprint is not None and (sides or isinstance(raw.get('footprint'), list)):
+            out['footprint'] = stringify_float_matrix(footprint)
 
-        padding = mobile.footprint_padding
         if padding is not None:
             out['footprint_padding'] = padding
 

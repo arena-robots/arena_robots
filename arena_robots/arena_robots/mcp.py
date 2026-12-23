@@ -168,11 +168,16 @@ def _mobile(caps: RobotCaps) -> dict[str, Any] | None:
         return None
     mobile = caps.mobile
     out: dict[str, Any] = {"odom_frame": mobile.odom_frame, "radius": mobile.radius, "is_holonomic": mobile.is_holonomic}
-    for field in ("min_turning_radius", "footprint", "footprint_padding", "inflation_radius"):
+    for field in ("min_turning_radius", "footprint", "inflation_radius"):
         try:
             out[field] = getattr(mobile, field)
         except Exception as exc:
             out[field] = {"error": _error(exc)}
+    try:
+        padding = mobile.footprint_padding
+        out["footprint_padding"] = padding.uniform if padding is not None and padding.uniform is not None else _attrs(padding)
+    except Exception as exc:
+        out["footprint_padding"] = {"error": _error(exc)}
     for field in ("velocity_limits", "acceleration_limits", "planar", "laser", "actions"):
         try:
             out[field] = _attrs(getattr(mobile, field))

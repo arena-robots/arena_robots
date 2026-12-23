@@ -92,9 +92,8 @@ class MeshNavBringup(Bringup):
     def self_radius(self) -> float:
         """Radius about the base origin within which range returns hit the robot's own body."""
         mobile = self.caps.mobile
-        if mobile.footprint:
-            return max(math.hypot(x, y) for x, y in mobile.footprint) + (mobile.footprint_padding or 0.0)
-        return mobile.radius or 0.3
+        padded = mobile.padded_radius
+        return padded if padded is not None else mobile.radius or 0.3
 
     @functools.cached_property
     def _sensors(self) -> list[SensorSpec]:
@@ -105,7 +104,8 @@ class MeshNavBringup(Bringup):
         """The robot's `meshnav:` block over defaults derived from its padded footprint or radius and the stair kinds it climbs."""
         mobile = self.caps.mobile
         climbs = "stairs" in mobile.climbs
-        radius = _inscribed(mobile.footprint, mobile.footprint_padding or 0.0) if mobile.footprint else mobile.radius or 0.3
+        footprint, padding = mobile.nav2_footprint
+        radius = _inscribed(footprint, padding or 0.0) if footprint else mobile.radius or 0.3
         laser = mobile.laser
         height = self.caps.body.height
         defaults = {

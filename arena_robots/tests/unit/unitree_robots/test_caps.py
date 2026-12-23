@@ -36,7 +36,7 @@ def test_effective_caps_and_fall_limits(robot: str) -> None:
     ys = [y for _, y in mobile.footprint]
     assert max(xs) - min(xs) == pytest.approx(span_x, abs=1e-3)
     assert max(ys) - min(ys) == pytest.approx(span_y, abs=1e-3)
-    assert mobile.footprint_padding == pytest.approx(FOOTPRINT_PADDING[robot])
+    assert mobile.footprint_padding.uniform == pytest.approx(FOOTPRINT_PADDING[robot])
 
     assert mobile.laser is not None
     assert mobile.laser.num_beams == 1080
