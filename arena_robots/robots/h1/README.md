@@ -40,7 +40,8 @@ The real robot estimates them, this model does not.
 ## Sensors
 
 The URDF frames `mid360_link`, `d435_left_imager_link` and `imu_link` carry the Mid-360 lidar,
-the D435 depth camera and an IMU from the component catalog (`assembly.yaml`). The IMU sits on
+the D435 depth camera and an IMU from the component catalog (`assembly.yaml`). The camera part
+mounts with `at: imager`, so its depth frame is `d435_left_imager_link`. The IMU sits on
 the torso rather than the pelvis because the description carries no pelvis IMU frame. The
 torso joint is held at 0, so the torso frame and the pelvis frame differ only by that joint's
 commanded yaw.

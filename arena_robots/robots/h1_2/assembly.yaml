@@ -22,7 +22,7 @@ defaults:
   camera:
     - variant: d435_depth
       mount: head_d435
-      params: {camera: head_camera}
+      params: {camera: head_camera, at: imager}
   imu:
     - variant: arena_default
       mount: imu

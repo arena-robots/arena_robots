@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 
 import pytest
@@ -154,3 +155,33 @@ class TestLaserOverride:
         caps = RobotIdentifier("jackal").resolve_sync().effective_caps({}, caps={"mobile.laser": {"scale": 0.5}})
         with pytest.raises(ValueError, match="rendered URDF"):
             caps.validate_overrides()
+
+
+def _joint_offsets(urdf: str, child: str, stop: str) -> list[float]:
+    joints = {j.find("child").get("link"): j for j in ET.fromstring(urdf).findall("joint")}
+    total = [0.0, 0.0, 0.0]
+    while child != stop:
+        joint = joints[child]
+        origin = joint.find("origin")
+        assert all(float(v) == 0 for v in origin.get("rpy", "0 0 0").split())
+        total = [t + float(v) for t, v in zip(total, origin.get("xyz").split(), strict=True)]
+        child = joint.find("parent").get("link")
+    return total
+
+
+@pytest.mark.requires_installed("g1")
+class TestD435Mount:
+    def test_an_imager_mount_puts_the_depth_frame_on_the_mount_frame(self):
+        urdf = RobotIdentifier("g1").resolve_sync().effective_caps({}).rendered_urdf()
+        assert _joint_offsets(urdf, "head_camera_depth_frame", "head_d435") == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
+
+    def test_a_screw_mount_keeps_the_realsense_offset_to_the_imager(self):
+        view = RobotIdentifier("g1").resolve_sync()
+        urdf = view.effective_caps(placed_request(_placed(view, {"head_d435": ["camera/d435_depth[at=screw]"]}))).rendered_urdf()
+        assert _joint_offsets(urdf, "head_camera_depth_frame", "head_d435") == pytest.approx([0.0106, 0.0175, 0.0125], abs=1e-9)
+
+    def test_an_unknown_mount_stops_the_render(self):
+        view = RobotIdentifier("g1").resolve_sync()
+        caps = view.effective_caps(placed_request(_placed(view, {"head_d435": ["camera/d435_depth[at=imagr]"]})))
+        with pytest.raises(Exception, match="give screw or imager"):
+            caps.rendered_urdf()
