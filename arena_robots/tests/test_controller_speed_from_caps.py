@@ -26,7 +26,7 @@ def _follow_path(tmp_path: Path, controller: str, mobile: dict) -> dict:
     path = tmp_path / "mobile.yaml"
     path.write_text(yaml.safe_dump(mobile))
     derived = Nav2KinematicsDerivedYAML(str(path), str(NAV2 / "nav2.yaml")).perform(launch.LaunchContext())
-    variables = {"namespace": "/env_0/robot", "footprint": "[]", **yaml.safe_load(Path(derived).read_text())}
+    variables = {"namespace": "/env_0/robot", "footprint": "[]", "robot_footprint": "[]", **yaml.safe_load(Path(derived).read_text())}
     preset = yaml.safe_load((NAV2 / "controllers" / controller / "controller_config.yaml").read_text())
     return YAMLReplacer(variables).replace(preset)["controller_plugins_dict"]["FollowPath"]
 

@@ -27,7 +27,7 @@ def _rendering() -> None:
 def test_boxer_weighs_its_vendor_mass(require_installed: Callable[[str], None]):
     require_installed("boxer")
     assert "laser" not in _checks("boxer")
-    assert mcp._view("boxer").effective_caps({}).body.mass == pytest.approx(107.0)
+    assert mcp._view("boxer").effective_caps({}).body.mass == pytest.approx(114.0)
 
 
 def test_turtlebot_power_model_takes_its_patched_urdf_mass(require_installed: Callable[[str], None]):

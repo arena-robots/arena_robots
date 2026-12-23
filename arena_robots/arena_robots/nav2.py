@@ -547,6 +547,9 @@ class Nav2CollisionDerivedYAML(YAMLFileSubstitution):
         if padding is not None:
             out['footprint_padding'] = padding
 
+        if mobile.footprint is not None:
+            out['robot_footprint'] = stringify_float_matrix(mobile.footprint)
+
         inflation = mobile.inflation_radius
         if inflation is not None:
             out['inflation_radius'] = inflation

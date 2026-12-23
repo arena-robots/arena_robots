@@ -23,7 +23,7 @@ controller_plugins_dict:
      front_radius: 0.2
      rear_offset: 0.2
      rear_radius: 0.2
-     vertices: ${footprint}
+     vertices: ${robot_footprint}
 
    bt_mode_switch:
      bt_xml_path: "behavior_trees/all_modes_bt4.6.xml"
