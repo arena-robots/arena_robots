@@ -176,6 +176,7 @@ def main(args: list[str] | None = None) -> None:
     import rclpy
     import tf2_ros
     from arena_rclpy_mixins.params import declare
+    from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node
     from rclpy.time import Time
 
@@ -223,6 +224,8 @@ def main(args: list[str] | None = None) -> None:
     node.create_subscription(PointCloud2, cloud_topic, _on_cloud, 10)
     try:
         rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         node.destroy_node()
         if rclpy.ok():

@@ -315,6 +315,7 @@ def main(args: list[str] | None = None) -> None:
     from arena_runtime_msgs.msg import LockstepChannel, LockstepRegistration
     from arena_runtime_msgs.srv import LockstepRegister
     from rclpy.clock import Clock
+    from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node
     from std_msgs.msg import Empty, Float64MultiArray, UInt64
 
@@ -506,6 +507,8 @@ def main(args: list[str] | None = None) -> None:
 
     try:
         rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         if rclpy.ok():
             _publish_deadlines(force=True)
