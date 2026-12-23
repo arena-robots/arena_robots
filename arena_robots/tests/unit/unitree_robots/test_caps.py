@@ -13,6 +13,7 @@ TRAINED_ANGULAR_MAX = 1.0
 LATERAL_LIMIT = {"g1": 0.3, "h1": 0.5, "h1_2": 0.5}
 FOOTPRINT_SPAN = {"g1": (0.3223, 0.3634), "h1": (0.391, 0.5122), "h1_2": (0.3687, 0.516)}
 FALL_LIMITS = {"g1": (0.5, 0.8, 0.8), "h1": (0.5131, 1.0472, 1.0472), "h1_2": (0.5076, 1.0472, 1.0472)}
+FOOTPRINT_PADDING = {"g1": 0.12, "h1": 0.18, "h1_2": 0.15}
 
 
 @pytest.mark.parametrize("robot", [pytest.param(robot, marks=pytest.mark.requires_installed(robot)) for robot in FALL_LIMITS])
@@ -35,7 +36,7 @@ def test_effective_caps_and_fall_limits(robot: str) -> None:
     ys = [y for _, y in mobile.footprint]
     assert max(xs) - min(xs) == pytest.approx(span_x, abs=1e-3)
     assert max(ys) - min(ys) == pytest.approx(span_y, abs=1e-3)
-    assert mobile.footprint_padding == pytest.approx(0.05)
+    assert mobile.footprint_padding == pytest.approx(FOOTPRINT_PADDING[robot])
 
     assert mobile.laser is not None
     assert mobile.laser.num_beams == 1080

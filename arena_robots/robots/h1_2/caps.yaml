@@ -39,3 +39,20 @@ mobile:
       min_obstacle_height: 0.25
       obstacle_max_range: 5.0
       raytrace_max_range: 12.0
+
+drives:
+  torso_joint: {kp: 300.0, kd: 3.0}
+  left_shoulder_pitch_joint: {kp: 120.0, kd: 2.0}
+  right_shoulder_pitch_joint: {kp: 120.0, kd: 2.0}
+  left_shoulder_roll_joint: {kp: 120.0, kd: 2.0}
+  right_shoulder_roll_joint: {kp: 120.0, kd: 2.0}
+  left_shoulder_yaw_joint: {kp: 120.0, kd: 2.0}
+  right_shoulder_yaw_joint: {kp: 120.0, kd: 2.0}
+  left_elbow_joint: {kp: 80.0, kd: 1.0}
+  right_elbow_joint: {kp: 80.0, kd: 1.0}
+  left_wrist_roll_joint: {kp: 80.0, kd: 1.0}
+  right_wrist_roll_joint: {kp: 80.0, kd: 1.0}
+  left_wrist_pitch_joint: {kp: 80.0, kd: 1.0}
+  right_wrist_pitch_joint: {kp: 80.0, kd: 1.0}
+  left_wrist_yaw_joint: {kp: 80.0, kd: 1.0}
+  right_wrist_yaw_joint: {kp: 80.0, kd: 1.0}

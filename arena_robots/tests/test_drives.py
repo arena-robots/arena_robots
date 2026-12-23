@@ -106,7 +106,7 @@ def test_served_urdf_carries_the_gains_and_swaps_effort_commanded_joints(xacro):
     root = ET.fromstring(caps.served_urdf(drives=drives.all()).path.read_text())
     joints = {joint.get("name"): joint for control in root.iter("ros2_control") for joint in control.findall("joint")}
     calf, thigh = joints["FL_calf_joint"], joints["FL_thigh_joint"]
-    assert {param.get("name"): float(param.text or "") for param in calf.findall("param")} == {"kp": 30.0, "kd": _authored("FL_calf_joint")["kd"], "effort": pytest.approx(35.55)}
+    assert {param.get("name"): float(param.text or "") for param in calf.findall("param")} == {"kp": 30.0, "kd": _authored("FL_calf_joint")["kd"], "effort": pytest.approx(35.55), "armature": _authored("FL_calf_joint")["armature"], "frictionloss": _authored("FL_calf_joint")["frictionloss"]}
     assert [command.get("name") for command in calf.findall("command_interface")] == ["effort"]
     assert [command.get("name") for command in thigh.findall("command_interface")] == ["position"]
 

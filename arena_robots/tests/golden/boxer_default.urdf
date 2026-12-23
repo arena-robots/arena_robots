@@ -55,8 +55,8 @@
     <inertial>
       <!-- TODO inertial data copied from old boxer, may need fixing -->
       <origin rpy="1.5708 0 0" xyz="0 0 0.07"/>
-      <mass value="101.828"/>
-      <inertia ixx="4.592243" ixy="0" ixz="0" iyy="6.688702" iyz="0.00" izz="2.435885"/>
+      <mass value="108.828"/>
+      <inertia ixx="4.907929" ixy="0" ixz="0" iyy="7.148506" iyz="0.00" izz="2.603336"/>
     </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
@@ -436,7 +436,7 @@
     <collision>
       <origin rpy="0 1.5708 0" xyz="0 0 0"/>
       <geometry>
-        <cylinder length="0.004" radius="0.080"/>
+        <cylinder length="0.04" radius="0.080"/>
       </geometry>
     </collision>
   </link>
@@ -483,7 +483,7 @@
     <collision>
       <origin rpy="0 1.5708 0" xyz="0 0 0"/>
       <geometry>
-        <cylinder length="0.004" radius="0.080"/>
+        <cylinder length="0.04" radius="0.080"/>
       </geometry>
     </collision>
   </link>

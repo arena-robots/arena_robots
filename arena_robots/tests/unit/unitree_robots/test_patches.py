@@ -54,7 +54,7 @@ EXPECTED_EFFORT = {
 DRIVE_TERMS: dict[str, dict[str, float | None]] = {
     "g1": {"armature": 0.01, "frictionloss": 0.1},
     "h1": {"armature": 0.01, "frictionloss": 0.1},
-    "h1_2": {"armature": None},
+    "h1_2": {"armature": 0.01, "frictionloss": 0.1},
 }
 
 

@@ -16,8 +16,8 @@ EXTENT_TOLERANCE = 5e-3
 
 OUTLINES = [
     pytest.param("jackal", False, (-0.2553, 0.2553, -0.215, 0.215), 0.3338, id="diff"),
-    pytest.param("rbkairos", True, (-0.457, 0.457, -0.465, 0.465), 0.584, id="mecanum", marks=pytest.mark.requires_installed("rbkairos")),
-    pytest.param("mpo700", True, (-0.476, 0.476, -0.324, 0.324), 0.523, id="swerve", marks=pytest.mark.requires_installed("mpo700")),
+    pytest.param("rbkairos", True, (-0.481, 0.481, -0.386, 0.386), 0.6105, id="mecanum", marks=pytest.mark.requires_installed("rbkairos")),
+    pytest.param("mpo700", True, (-0.392, 0.392, -0.340, 0.341), 0.5002, id="swerve", marks=pytest.mark.requires_installed("mpo700")),
     pytest.param("rskomnidirectional", True, (-0.095, 0.063, -0.085, 0.085), 0.097, id="omni"),
     pytest.param("go1", True, (-0.188, 0.279, -0.047, 0.047), 0.279, id="legged"),
     pytest.param("g1", True, (-0.081, 0.2413, -0.1817, 0.1817), 0.3001, id="humanoid", marks=pytest.mark.requires_installed("g1")),

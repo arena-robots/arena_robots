@@ -177,7 +177,7 @@ def test_planar_mount_of_unknown_link_is_none() -> None:
 
 def test_total_mass_sums_link_inertials() -> None:
     assert total_mass(_golden("jackal")) == pytest.approx(17.101, abs=1e-3)
-    assert total_mass(_golden("boxer")) == pytest.approx(107.0, abs=1e-3)
+    assert total_mass(_golden("boxer")) == pytest.approx(114.0, abs=1e-3)
 
 
 def _drive(robot: str) -> tuple[str, dict]:
