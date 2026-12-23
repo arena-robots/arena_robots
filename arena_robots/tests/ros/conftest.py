@@ -252,16 +252,18 @@ class GotoRig:
         until(future.done, what)
         return future.result()
 
-    def send(self, x: float = 0.0, *, y: float = 0.0, yaw: float = 0.0, pose_tolerance: float = 0.0, yaw_tolerance: float = 0.0) -> Any:
+    def send(self, x: float = 0.0, *, y: float = 0.0, z: float = 0.0, yaw: float = 0.0, pose_tolerance: float = 0.0, yaw_tolerance: float = 0.0, height_tolerance: float = 0.0) -> Any:
         from arena_robots_msgs.action import GotoPose
 
         goal = GotoPose.Goal()
         goal.target.pose.position.x = x
         goal.target.pose.position.y = y
+        goal.target.pose.position.z = z
         goal.target.pose.orientation.z = math.sin(yaw / 2.0)
         goal.target.pose.orientation.w = math.cos(yaw / 2.0)
         goal.pose_tolerance = pose_tolerance
         goal.yaw_tolerance = yaw_tolerance
+        goal.height_tolerance = height_tolerance
         handle = self._wait(self._client.send_goal_async(goal, feedback_callback=self.feedback.append), "goal response")
         assert handle.accepted
         return handle
@@ -280,7 +282,7 @@ class GotoRig:
         until(lambda: handler._pub.get_subscription_count() == 1, "goal subscription")
         return received
 
-    def robot_at(self, buffer: Any, x: float, *, y: float = 0.0, yaw: float = 0.0) -> None:
+    def robot_at(self, buffer: Any, x: float, *, y: float = 0.0, z: float = 0.0, yaw: float = 0.0) -> None:
         from geometry_msgs.msg import TransformStamped
 
         transform = TransformStamped()
@@ -289,6 +291,7 @@ class GotoRig:
         transform.child_frame_id = "env_0/base_link"
         transform.transform.translation.x = x
         transform.transform.translation.y = y
+        transform.transform.translation.z = z
         transform.transform.rotation.z = math.sin(yaw / 2.0)
         transform.transform.rotation.w = math.cos(yaw / 2.0)
         buffer.set_transform(transform, "test")
