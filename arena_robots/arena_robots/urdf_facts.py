@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import struct
@@ -721,6 +722,13 @@ def collision_outline(
     if len(hull) < 3:
         return None
     return _reduce(hull, max_vertices)
+
+
+@functools.lru_cache(maxsize=32)
+def body_outline(urdf: str, base_link: str, standing: frozenset[tuple[str, float]] | None = None) -> tuple[tuple[float, float], ...] | None:
+    """`collision_outline` at the joint positions of `standing`, computed once per process for each rendered URDF."""
+    outline = collision_outline(urdf, base_link, positions=None if standing is None else dict(standing))
+    return None if outline is None else tuple(outline)
 
 
 def body_height(

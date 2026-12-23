@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 from arena_robots import urdf_facts
-from arena_robots.urdf_facts import body_height, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, planar_mount, total_mass, wheelbase
+from arena_robots.urdf_facts import body_height, body_outline, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, planar_mount, total_mass, wheelbase
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
 ROBOTS_DIR = PKG / "robots"
@@ -304,6 +304,15 @@ def test_jackal_outline_is_a_small_convex_polygon_around_the_origin() -> None:
     assert max(xs) >= 0.21
     assert min(ys) <= -0.155
     assert max(ys) >= 0.155
+
+
+def test_body_outline_matches_the_collision_outline_for_each_standing_pose() -> None:
+    urdf = _golden("jackal")
+    for standing in (None, {}):
+        key = None if standing is None else frozenset(standing.items())
+        assert list(body_outline(urdf, "base_link", key) or ()) == collision_outline(urdf, "base_link", positions=standing)
+    assert body_outline(urdf, "base_link") is body_outline(urdf, "base_link")
+    assert body_outline(urdf, "missing") is None
 
 
 def test_outline_includes_fixed_links_and_stl_and_excludes_links_behind_revolute_joints(tmp_path: Path) -> None:

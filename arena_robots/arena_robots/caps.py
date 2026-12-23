@@ -1040,7 +1040,8 @@ class BodySpec(CapConfig):
             return None
         from arena_robots import urdf_facts
 
-        return urdf_facts.collision_outline(self.urdf(), self.base_frame, positions=self.standing)
+        outline = urdf_facts.body_outline(self.urdf(), self.base_frame, None if self.standing is None else frozenset(self.standing.items()))
+        return None if outline is None else list(outline)
 
     @property
     def height(self) -> float | None:
