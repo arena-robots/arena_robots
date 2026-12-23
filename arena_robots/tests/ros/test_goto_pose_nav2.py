@@ -313,7 +313,7 @@ def _behavior_output(goto_rig, stamp):
     from arena_rclpy_mixins.Time import Time
     from geometry_msgs.msg import TwistStamped
 
-    pub = goto_rig.peer.create_publisher(TwistStamped, f"{goto_rig.namespace}/cmd_vel_smoothed", 10)
+    pub = goto_rig.peer.create_publisher(TwistStamped, f"{goto_rig.namespace}/cmd_vel_nav", 10)
     until(lambda: pub.get_subscription_count() == 1, "behavior output subscription")
     msg = TwistStamped()
     msg.header.stamp = Time.from_float(stamp).to_msg()

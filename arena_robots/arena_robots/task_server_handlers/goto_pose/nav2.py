@@ -86,7 +86,6 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
         self._checker_defaults: dict[str, float] | None = None
         self._follow_path_status = str(bringup.namespace("follow_path", "_action", "status"))
         node.create_subscription(TwistStamped, str(bringup.namespace("cmd_vel_nav")), self._on_controller_output, 10)
-        node.create_subscription(TwistStamped, str(bringup.namespace("cmd_vel_smoothed")), self._on_behavior_output, 10)
         node.create_subscription(GoalStatusArray, self._follow_path_status, self._on_follow_path_status, qos_profile_action_status_default)
         for name in _DRIVING_BEHAVIORS:
             node.create_subscription(GoalStatusArray, self._behavior_status(name), functools.partial(self._on_behavior_status, name), qos_profile_action_status_default)
@@ -118,10 +117,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             self._idle()
 
     def _on_controller_output(self, msg: TwistStamped) -> None:
-        self._on_output(msg, driving=self._following)
-
-    def _on_behavior_output(self, msg: TwistStamped) -> None:
-        self._on_output(msg, driving=any(self._behaving.values()))
+        self._on_output(msg, driving=self._following or any(self._behaving.values()))
 
     def _on_output(self, msg: TwistStamped, *, driving: bool) -> None:
         """Gate the sim on the nav beat from the first output of an executing FollowPath or behavior goal."""
