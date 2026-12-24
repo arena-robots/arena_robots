@@ -146,14 +146,14 @@ def generate_launch_description():
                     parameters=[nav2_configured_params],
                     ros_arguments=component_log_arguments(context, {name: [COSTMAPS[name]] if name in COSTMAPS else [] for name in names}),
                     composable_node_descriptions=[
-                        *(ComposableNode(package=s.package, plugin=COMPONENTS[s.name], name=s.name, parameters=[nav2_configured_params, *s.parameters], remappings=s.remappings) for s in servers),
+                        *(ComposableNode(package=s.package, plugin=COMPONENTS[s.name], name=s.name, parameters=[nav2_configured_params, {'bond_heartbeat_period': 0.0}, *s.parameters], remappings=s.remappings) for s in servers),
                         ComposableNode(package='nav2_lifecycle_manager', plugin='nav2_lifecycle_manager::LifecycleManager', name='lifecycle_manager_navigation', parameters=manager_parameters),
                     ],
                 )
             ]
         else:
             nav2_nodes = [
-                *(Node(package=s.package, executable=s.name, name=s.name, output='screen', parameters=[nav2_configured_params, *s.parameters], remappings=s.remappings) for s in servers),
+                *(Node(package=s.package, executable=s.name, name=s.name, output='screen', parameters=[nav2_configured_params, {'bond_heartbeat_period': 0.0}, *s.parameters], remappings=s.remappings) for s in servers),
                 Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_navigation', output='screen', parameters=manager_parameters),
             ]
 
