@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import ClassVar
 
 from ament_index_python.packages import PackageNotFoundError, get_package_prefix
@@ -26,15 +27,22 @@ def detector_package(name: str) -> str:
     return f"arena_detectors_{name}"
 
 
+def detector_python(prefix: str, package: str) -> Path:
+    """Python of the detector package's venv."""
+    return Path(prefix) / "lib" / package / "venv" / "bin" / "python"
+
+
 def load_detector(name: str) -> tuple[str, dict]:
-    """Install prefix and detector.yaml of robot.mobile.detector:=<name>."""
+    """Install prefix and detector.yaml of robot.mobile.detector:=<name>, refused while it cannot run."""
     import yaml  # noqa: PLC0415
 
     package = detector_package(name)
     try:
         prefix = get_package_prefix(package)
     except PackageNotFoundError as exc:
-        raise RuntimeError(f"robot.mobile.detector:={name} needs the ROS package {package}, see arena_planners/README.md") from exc
+        raise RuntimeError(f"robot.mobile.detector:={name} needs the ROS package {package}: run 'git -C arena_planners submodule update --init detectors/{name}', then 'arena build {package}'") from exc
+    if not detector_python(prefix, package).is_file():
+        raise RuntimeError(f"robot.mobile.detector:={name} has no python at {detector_python(prefix, package)}: run 'arena rebuild {package}'")
     with open(f"{prefix}/share/{package}/detector.yaml") as fh:
         return prefix, yaml.safe_load(fh)
 
@@ -183,7 +191,7 @@ class DrlBringup(Bringup):
                 "use_sim_time": str(use_sim_time).lower(),
                 "detector": detector,
                 # The detector runs its package venv's python directly: `ros2 run <pkg>` clears PYTHONPATH, which hides rclpy.
-                "detector_python": f"{prefix}/lib/{package}/venv/bin/python",
+                "detector_python": str(detector_python(prefix, package)),
                 "detector_script": f"{prefix}/share/{package}/{manifest['script']}",
                 "detector_inputs_json": json.dumps(detector_inputs(sensors, manifest, detector, str(self.namespace))),
             }.items(),

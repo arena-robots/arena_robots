@@ -94,6 +94,12 @@ Internals of `arena_robots.bringup.arm.moveit.MoveItArmBringup`. Starts one
 resolves the effective arm caps and, for an instance that overrides `arm.<mount>.joint_limits`,
 writes the effective joint limits in place of the component's file.
 
+### `mobile/drl_perception.launch.py`
+
+Included by `DrlBringup.perception_action` for `robot.mobile.peds:=perceived`: the people detector of
+`robot.mobile.detector` and `arena_planners`' `perception_node`, both in the robot's namespace. See
+[arena_planners](https://github.com/arena-planners/arena_planners#people-perception).
+
 ### `none.launch.py`
 
 Internals of `arena_robots.bringup.none.NoneBringup`. Spins up no navigation

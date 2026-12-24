@@ -45,6 +45,16 @@ def test_unknown_detector_is_rejected():
         load_detector("oracle")
 
 
+def test_a_detector_without_its_venv_is_rejected(tmp_path, monkeypatch):
+    index = tmp_path / "share" / "ament_index" / "resource_index" / "packages"
+    index.mkdir(parents=True)
+    (index / "arena_detectors_bare").touch()
+    monkeypatch.setenv("AMENT_PREFIX_PATH", str(tmp_path))
+
+    with pytest.raises(RuntimeError, match="arena rebuild arena_detectors_bare"):
+        load_detector("bare")
+
+
 def test_dr_spaam_manifest_reads_the_laserscan():
     _prefix, manifest = _dr_spaam()
 
