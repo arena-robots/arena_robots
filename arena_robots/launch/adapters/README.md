@@ -47,7 +47,9 @@ manager brings `slam_toolbox` up before the costmaps, and its absolute `/map` an
 components of one `nav2_container` per robot ([`src/nav2_container.cpp`](../../src/nav2_container.cpp)), each with
 its own executor thread. `false` (`robot.mobile.nav2.composition:=false`) runs each in its own process, under the
 same node names, topics, remaps, parameters and log levels. The container never unloads a plugin library, since
-nav2 servers destroy plugin objects after their library would be gone. `slam_toolbox` stays a separate process.
+nav2 servers destroy plugin objects after their library would be gone. On SIGINT or SIGTERM it joins the executor
+threads before the servers clean up, so no callback runs on a server that is being taken down. `slam_toolbox` stays a
+separate process.
 One container saves 9 processes per robot, which counts most with many envs in one runtime. It costs fault
 isolation: one dying nav2 node stops all nav2 nodes of that robot, and nothing restarts them. The lone
 `planner_server` of `global_planner:=nav2/<kind>` always runs in its own process.
