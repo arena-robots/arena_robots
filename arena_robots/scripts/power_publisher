@@ -1,2 +1,2 @@
 #!/usr/bin/env python3
-from arena_robots.power_publisher import main; main()
+from arena_rclpy_mixins.entry import run; run("arena_robots.power_publisher")
