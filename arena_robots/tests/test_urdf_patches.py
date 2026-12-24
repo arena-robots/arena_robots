@@ -269,3 +269,25 @@ def test_every_patch_file_parses(path: Path) -> None:
     variants = yaml.safe_load(path.read_text()).get("variants") or {None: None}
     for variant in variants:
         assert urdf_patches.load(path, variant)
+
+
+CENTER_CONTACT = "patches:\n  - {link: base_link, contact: center, reason: r, source: s}\n"
+
+
+def test_center_contact_narrows_a_cylinder_collision_to_a_millimeter_keeping_its_radius_and_origin(tmp_path: Path) -> None:
+    (collision,) = _links(_robot(tmp_path, CENTER_CONTACT, _shapes(CYLINDER)))["base_link"].findall("collision")
+    (shape,) = collision.find("geometry")
+    assert (shape.tag, shape.get("radius"), shape.get("length")) == ("cylinder", "0.1", "0.001")
+    assert collision.find("origin").get("xyz") == "0 0 0"
+
+
+def test_center_contact_without_a_cylinder_collision_raises(tmp_path: Path) -> None:
+    view = _robot(tmp_path, CENTER_CONTACT, _shapes(BOX))
+    with pytest.raises(ValueError, match=f"{urdf_patches.FILE_NAME}.*base_link.*cylinder"):
+        canonical(view, {})
+
+
+def test_the_render_without_contact_keeps_the_full_wheel_cylinder(tmp_path: Path) -> None:
+    view = _robot(tmp_path, CENTER_CONTACT, _shapes(CYLINDER))
+    (shape,) = ET.fromstring(canonical(view, {}, contact=False)).find("link/collision/geometry")
+    assert (shape.tag, shape.get("length")) == ("cylinder", "0.4")

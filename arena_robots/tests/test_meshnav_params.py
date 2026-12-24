@@ -31,7 +31,7 @@ def test_inflation_follows_the_padded_footprint():
     _, go1 = _params("go1")
     assert jackal["mesh_map"]["static_inflation"]["inscribed_radius"] == pytest.approx(0.215, abs=2e-3)
     assert jackal["mesh_map"]["static_inflation"]["inflation_radius"] == pytest.approx(0.715, abs=2e-3)
-    assert go1["mesh_map"]["static_inflation"]["inscribed_radius"] == pytest.approx(0.047 + 0.23, abs=5e-3)
+    assert go1["mesh_map"]["static_inflation"]["inscribed_radius"] == pytest.approx(0.047 + 0.24, abs=5e-3)
 
 
 def test_frames_are_the_robot_odom_and_base():

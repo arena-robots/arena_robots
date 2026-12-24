@@ -4,8 +4,8 @@ import functools
 import json
 import os
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, ClassVar
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import attrs
 import yaml
@@ -20,6 +20,7 @@ from arena_rclpy_mixins.shared import Namespace
 from launch import Action
 
 from arena_robots import urdf_facts
+from arena_robots.helpers import Helper
 from arena_robots.request import InstanceRequest
 from arena_robots.Sensor import SensorType
 from arena_robots.sensor_geometry import parse_sensor_geometry
@@ -59,6 +60,7 @@ class Bringup(ABC):
     kind: ClassVar[str]
     _bringup_meta: ClassVar[BringupMeta]
     task_handlers: ClassVar[dict[TaskKind, Callable[[], type[TaskHandler]]]] = {}
+    renamed: ClassVar[dict[str, str]] = {}
 
     def __init__(self, robot: RobotView, namespace: str, *, frame: str = "", request: InstanceRequest | None = None) -> None:
         self.robot = robot
@@ -74,6 +76,20 @@ class Bringup(ABC):
     def caps(self) -> RobotCaps:
         """The instance's effective caps: parts, frame overrides and cap overrides applied."""
         return self.request.caps_of(self.robot)
+
+    @classmethod
+    def canonical(cls, settings: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """The settings under their current names, the current name winning, and the deprecated names used."""
+        out = {key: value for key, value in settings.items() if key not in cls.renamed}
+        used = [key for key in settings if key in cls.renamed]
+        for key in used:
+            out.setdefault(cls.renamed[key], settings[key])
+        return out, used
+
+    @classmethod
+    def unknown_settings(cls, settings: Iterable[str]) -> list[str]:
+        """The settings this bringup does not read, empty for a bringup that does not check them."""
+        return []
 
     def _temp_yaml(self, stem: str, data: dict) -> str:
         return str(content_addressed(yaml.safe_dump(data).encode(), ".yaml", stem=f"{stem}_"))
@@ -117,40 +133,38 @@ class Bringup(ABC):
         sensors: list[SensorSpec] | None = None,
     ) -> list[Action]: ...
 
-    def telemetry_actions(self) -> list[Action]:
-        from ament_index_python.packages import get_package_share_directory as get_share
-        from launch_ros.actions import Node
+    def helpers(
+        self,
+        *,
+        use_sim_time: bool = True,
+        frame: str = "",
+        arena_env_node: str = "",
+        env_namespace: str = "",
+        sensors: list[SensorSpec] | None = None,
+        **_: object,
+    ) -> list[Helper]:
+        """The small Python nodes this part of the robot needs, given the arguments of `_launch_actions`."""
+        return []
 
-        nodes = []
+    def telemetry_helpers(self, *, acoustics: bool = True) -> list[Helper]:
+        """The power and, with acoustics, ego-noise publishers of the robot."""
+        from ament_index_python.packages import get_package_share_directory as get_share
+
+        helpers = []
 
         power_params = self.robot.power_profile(self.caps)
         if power_params is not None:
-            nodes.append(
-                Node(
-                    package='arena_robots',
-                    executable='power_publisher',
-                    name='power_publisher',
-                    namespace=str(self.namespace),
-                    parameters=[power_params],
-                    output='screen',
-                )
-            )
+            helpers.append(Helper("arena_robots.power_publisher:PowerPublisher", "power_publisher", power_params))
 
-        acoustics = self.caps.acoustics
-        profile_path = self._temp_yaml("acoustics_profile", acoustics.raw) if acoustics is not None else os.path.join(get_share('arena_robots'), 'config', 'acoustic_profile.yaml')
+        if not acoustics:
+            return helpers
+
+        profile = self.caps.acoustics
+        profile_path = self._temp_yaml("acoustics_profile", profile.raw) if profile is not None else os.path.join(get_share('arena_robots'), 'config', 'acoustic_profile.yaml')
         if os.path.isfile(profile_path):
-            nodes.append(
-                Node(
-                    package='arena_robots',
-                    executable='acoustics_publisher',
-                    name='acoustics_publisher',
-                    namespace=str(self.namespace),
-                    parameters=[{'robot_name': self.robot.name, 'profile_path': profile_path}],
-                    output='screen',
-                )
-            )
+            helpers.append(Helper("arena_robots.acoustics_publisher:AcousticsPublisher", "acoustics_publisher", {'robot_name': self.robot.name, 'profile_path': profile_path}))
 
-        return nodes
+        return helpers
 
     @property
     def requires(self) -> frozenset[str]:
@@ -166,6 +180,28 @@ def check_caps(bringup: Bringup) -> None:
     missing = bringup.requires - available
     if missing:
         raise AdapterCapMismatch(f"Bringup {bringup.kind!r} requires caps {sorted(missing)} but robot {bringup.robot.name!r} only advertises {sorted(available)}")
+
+
+def task_server(bringups: Sequence[Bringup], *, frame: str, use_sim_time: bool) -> Action:
+    """The launch of the task server for the parts of one robot, in the namespace of the group it is in."""
+    from launch_ros.actions import Node
+
+    robot = bringups[0]
+    return Node(
+        package="arena_robots",
+        executable="task_server",
+        name="task_server",
+        parameters=[
+            {
+                "robot_name": robot.robot.name,
+                "bringup_caps": [b.cap for b in bringups],
+                "bringup_kinds": [b.kind for b in bringups],
+                "request_json": robot.request.dumps(),
+                "frame": frame,
+                "use_sim_time": use_sim_time,
+            }
+        ],
+    )
 
 
 from arena_rclpy_mixins.registry import ClassRegistry

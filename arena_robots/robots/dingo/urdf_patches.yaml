@@ -3,3 +3,11 @@ patches:
     inertia: from_collision
     reason: the vendor rear caster inertia tensor has 250 times the trace of its sphere collision
     source: the closed-form tensor of the link's sphere collision
+  - link: left_wheel_link
+    contact: center
+    reason: Gazebo grips the 2 cm wide wheel cylinder at its outer edge, so the base turns at 0.957 of the command
+    source: wheel separation 0.4523 m over 0.4726 m at the outer edges, 0.957 measured in Gazebo turning in place
+  - link: right_wheel_link
+    contact: center
+    reason: Gazebo grips the 2 cm wide wheel cylinder at its outer edge, so the base turns at 0.957 of the command
+    source: wheel separation 0.4523 m over 0.4726 m at the outer edges, 0.957 measured in Gazebo turning in place

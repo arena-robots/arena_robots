@@ -43,6 +43,14 @@ def test_diff_drive_ridgeback_plans_no_lateral_motion():
 
 
 @pytest.mark.parametrize("model", MODELS)
+def test_a_base_that_drives_sideways_bounds_its_sideways_speed(model: str):
+    mobile = RobotIdentifier(model).resolve_sync().caps.mobile
+    limits = mobile.velocity_limits
+    assert limits is not None
+    assert (limits.lateral is not None and limits.lateral.min < 0.0 < limits.lateral.max) is mobile.is_holonomic
+
+
+@pytest.mark.parametrize("model", MODELS)
 def test_shipped_robot_caps_raise_no_warnings(model: str):
     assert RobotIdentifier(model).resolve_sync().caps.warnings() == []
 
@@ -75,6 +83,17 @@ class TestClamp:
         assert caps.mobile.raw["acceleration_limits"] == {"linear": 1.0, "angular": 2.0}
         assert caps.warnings() == []
 
+    def test_a_base_without_planner_limits_plans_at_its_continuous_actions_and_warns(self, tmp_path: Path):
+        robot_dir = tmp_path / "robot"
+        robot_dir.mkdir()
+        mobile = {"radius": 0.3, "actions": {"continuous": {"linear": {"min": -0.4, "max": 0.8}, "angular": {"min": -2.0, "max": 2.0}}}}
+        (robot_dir / "caps.yaml").write_text(yaml.safe_dump({"mobile": mobile}))
+        caps = RobotCaps(robot_dir, overrides={})
+        limits = caps.mobile.velocity_limits
+        assert limits is not None
+        assert (limits.linear.min, limits.linear.max, limits.angular.max) == (-0.4, 0.8, 2.0)
+        assert caps.warnings() == ["mobile: no velocity_limits, the controllers plan at actions.continuous"]
+
     def test_dict_form_keeps_its_form(self, tmp_path: Path):
         caps = _caps(tmp_path, velocity_limits={"linear": {"min": -2.0, "max": 2.0}, "angular": [-2.0, 2.0]})
         assert caps.mobile.raw["velocity_limits"]["linear"] == {"min": -1.0, "max": 1.0}
@@ -88,6 +107,10 @@ class TestSanity:
     def test_non_positive_acceleration_warns(self, tmp_path: Path):
         caps = _caps(tmp_path, {"mobile.acceleration_limits.linear": 0.0})
         assert "mobile: acceleration_limits.linear is 0.0, not positive" in caps.warnings()
+
+    def test_a_base_that_does_not_drive_may_have_zero_acceleration(self, tmp_path: Path):
+        caps = _caps(tmp_path, {"mobile.acceleration_limits.linear": 0.0}, drive=False)
+        assert not any("not positive" in w for w in caps.warnings())
 
     def test_non_positive_radius_warns(self, tmp_path: Path):
         caps = _caps(tmp_path, {"mobile.radius": -0.1})

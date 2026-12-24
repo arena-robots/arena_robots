@@ -1071,7 +1071,7 @@
   </joint>
   <!-- camera body, with origin at bottom screw mount -->
   <joint name="head_camera_joint" type="fixed">
-    <origin rpy="0 0 0" xyz="0 0 0"/>
+    <origin rpy="0 0 0" xyz="-0.0106 -0.0175 -0.0125"/>
     <parent link="head_d435"/>
     <child link="head_camera_bottom_screw_frame"/>
   </joint>

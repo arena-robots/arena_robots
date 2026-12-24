@@ -33,7 +33,8 @@ The real robot estimates them, this model does not.
 ## Sensors
 
 The URDF frames `mid360_link`, `d435_link` and `imu_in_pelvis` carry the Mid-360 lidar, the
-D435 depth camera and the pelvis IMU from the component catalog (`assembly.yaml`).
+D435 depth camera and the pelvis IMU from the component catalog (`assembly.yaml`). `d435_link` is
+the D435's left imager, so the camera part mounts with `at: imager` and its depth frame is that frame.
 
 ## Policy Assembly Variants (`robot:=g1[policy=<name>]`)
 

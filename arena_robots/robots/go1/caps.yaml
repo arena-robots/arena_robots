@@ -2,7 +2,7 @@ mobile:
   odom_frame: odom
   climbs: [stairs]
 
-  footprint_padding: 0.23
+  footprint_padding: 0.24
 
   polygons_dict:
     StopPolygon:
@@ -17,6 +17,7 @@ mobile:
   velocity_limits:
     linear: [-0.5, 0.5]
     angular: [-1.0, 1.0]
+    lateral: [-0.25, 0.25]
 
   acceleration_limits:
     linear: 2.0
@@ -95,15 +96,15 @@ acoustics:
   sigma_no_effort: 1.0
 
 drives:
-  FL_hip_joint: {kp: 200.0, kd: 5.0}
-  FL_thigh_joint: {kp: 200.0, kd: 5.0}
-  FL_calf_joint: {kp: 200.0, kd: 5.0}
-  FR_hip_joint: {kp: 200.0, kd: 5.0}
-  FR_thigh_joint: {kp: 200.0, kd: 5.0}
-  FR_calf_joint: {kp: 200.0, kd: 5.0}
-  RL_hip_joint: {kp: 200.0, kd: 5.0}
-  RL_thigh_joint: {kp: 200.0, kd: 5.0}
-  RL_calf_joint: {kp: 200.0, kd: 5.0}
-  RR_hip_joint: {kp: 200.0, kd: 5.0}
-  RR_thigh_joint: {kp: 200.0, kd: 5.0}
-  RR_calf_joint: {kp: 200.0, kd: 5.0}
+  FL_hip_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  FL_thigh_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  FL_calf_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  FR_hip_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  FR_thigh_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  FR_calf_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  RL_hip_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  RL_thigh_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  RL_calf_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  RR_hip_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  RR_thigh_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}
+  RR_calf_joint: {kp: 180.0, kd: 7.0, armature: 0.01, frictionloss: 0.2}

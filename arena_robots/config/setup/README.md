@@ -121,7 +121,7 @@ else `(max - min) / (n - 1)`), and its provenance is `urdf`. A robot without a
 `laserscan` sensor has no laser. A `mobile.laser` override raises and names the
 bracket form of the lidar part.
 
-`mobile.footprint` and `mobile.radius` are the convex ground outline of the base's collision geometry in the base frame and its circumradius, `mobile.is_holonomic` is true for a mecanum, swerve or omni drive controller or a CHAMP gait and false otherwise. Their provenance is `urdf`, `urdf` and `derived`, and an override replaces them like any mobile key. `lift.<mount>.limits` and `gripper.<mount>.max_effort` default to the joint's URDF `<limit>` (provenance `urdf`).
+`mobile.footprint` and `mobile.radius` are the convex ground outline of the collision geometry of the base, its fixed links and its wheels in the base frame (of every link at the standing pose for a robot with a walking policy) and its circumradius, `mobile.is_holonomic` is true for a mecanum, swerve or omni drive controller or a CHAMP gait and false otherwise. Their provenance is `urdf`, `urdf` and `derived`, and an override replaces them like any mobile key. `lift.<mount>.limits` and `gripper.<mount>.max_effort` default to the joint's URDF `<limit>` (provenance `urdf`).
 
 `arm.<mount>.joint_limits.<joint>.<key>` are the arm's MoveIt joint limits (`max_velocity`,
 `max_acceleration`, `max_effort`, `min_position`, `max_position` and their `has_*`
@@ -191,7 +191,7 @@ Changing an instance's overrides respawns and relaunches it. The env-wide
 sub-block, a top-level cap field there raises.
 
 Nav2 planner/controller/behavior-tree tuning is not a robot setup file key:
-it is selected at launch time (`robot.planner:=`, see
+it is selected at launch time (`robot.planner:=`, `robot.mobile.nav2.controller:=`, see
 [arena_bringup/launch/README.md](../../../../arena_bringup/launch/README.md)).
 
 ## Examples shipped with arena_robots

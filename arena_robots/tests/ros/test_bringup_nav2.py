@@ -86,15 +86,20 @@ class TestNav2LaunchActions:
 
     def test_planner_arg_forwarded(self):
         b = self._make_bringup()
-        actions = b._launch_actions(global_planner="NavFn")
+        actions = b._launch_actions(planner="NavFn")
         args = dict(actions[0].launch_arguments)
         assert args["global_planner"] == "NavFn"
 
-    def test_local_planner_arg_forwarded(self):
+    def test_controller_arg_forwarded(self):
         b = self._make_bringup()
-        actions = b._launch_actions(local_planner="TEB")
+        actions = b._launch_actions(controller="TEB")
         args = dict(actions[0].launch_arguments)
         assert args["local_planner"] == "TEB"
+
+    @pytest.mark.parametrize(("old", "launch_arg"), [("global_planner", "global_planner"), ("local_planner", "local_planner")])
+    def test_an_old_setting_name_still_reaches_the_launch(self, old: str, launch_arg: str) -> None:
+        args = dict(self._make_bringup()._launch_actions(**{old: "TEB"})[0].launch_arguments)
+        assert args[launch_arg] == "TEB"
 
     def test_inter_planner_arg_forwarded(self):
         b = self._make_bringup()
@@ -136,6 +141,15 @@ class TestNav2LaunchActions:
 
 
 class TestNav2RosnavRlAgent:
+    @pytest.fixture(autouse=True)
+    def _agents(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        for name, checkpoint in (("my_agent", "last_model.zip"), ("cap_agent", "best_model.zip"), ("cli_agent", "last_model.zip")):
+            (tmp_path / "agents" / name).mkdir(parents=True)
+            (tmp_path / "agents" / name / checkpoint).write_bytes(b"")
+        (tmp_path / "agents" / "untrained").mkdir()
+        monkeypatch.setenv("ROSNAV_AGENTS_DIR", str(tmp_path / "agents"))
+        return tmp_path / "agents"
+
     def _make_bringup(self, temp_robot_dir: Callable[..., Path], mobile_cap: dict) -> Nav2Bringup:
         from arena_robots.bringup.mobile.nav2 import Nav2Bringup
         from arena_robots.Robot import RobotView
@@ -145,27 +159,37 @@ class TestNav2RosnavRlAgent:
 
     def test_agent_kwarg_forwarded(self, temp_robot_dir: Callable[..., Path]) -> None:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
-        actions = b._launch_actions(local_planner="rosnav_rl", agent="my_agent")
+        actions = b._launch_actions(controller="rosnav_rl", agent="my_agent")
         assert dict(actions[0].launch_arguments)["agent"] == "my_agent"
 
     def test_agent_from_mobile_cap(self, temp_robot_dir: Callable[..., Path]) -> None:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom", "rosnav_rl": {"agent": "cap_agent"}})
-        actions = b._launch_actions(local_planner="rosnav_rl")
+        actions = b._launch_actions(controller="rosnav_rl")
         assert dict(actions[0].launch_arguments)["agent"] == "cap_agent"
 
     def test_agent_kwarg_overrides_mobile_cap(self, temp_robot_dir: Callable[..., Path]) -> None:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom", "rosnav_rl": {"agent": "cap_agent"}})
-        actions = b._launch_actions(local_planner="rosnav_rl", agent="cli_agent")
+        actions = b._launch_actions(controller="rosnav_rl", agent="cli_agent")
         assert dict(actions[0].launch_arguments)["agent"] == "cli_agent"
 
     def test_rosnav_rl_without_agent_raises(self, temp_robot_dir: Callable[..., Path]) -> None:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
         with pytest.raises(ValueError, match="robot.mobile.agent"):
-            b._launch_actions(local_planner="rosnav_rl")
+            b._launch_actions(controller="rosnav_rl")
 
-    def test_other_local_planner_without_agent(self, temp_robot_dir: Callable[..., Path]) -> None:
+    def test_rosnav_rl_agent_without_a_checkpoint_raises_at_launch(self, temp_robot_dir: Callable[..., Path]) -> None:
         b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
-        actions = b._launch_actions(local_planner="mppi")
+        with pytest.raises(FileNotFoundError, match=r"neither best_model.zip nor last_model.zip.*cap_agent.*cli_agent.*my_agent"):
+            b._launch_actions(controller="rosnav_rl", agent="untrained")
+
+    def test_rosnav_rl_agent_in_train_mode_needs_no_checkpoint(self, temp_robot_dir: Callable[..., Path]) -> None:
+        b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
+        actions = b._launch_actions(controller="rosnav_rl", agent="untrained", train_mode=True)
+        assert dict(actions[0].launch_arguments)["agent"] == "untrained"
+
+    def test_other_controller_without_agent(self, temp_robot_dir: Callable[..., Path]) -> None:
+        b = self._make_bringup(temp_robot_dir, {"odom_frame": "odom"})
+        actions = b._launch_actions(controller="mppi")
         assert dict(actions[0].launch_arguments)["agent"] == ""
 
 
@@ -193,3 +217,45 @@ class TestRosnavRlControllerSidecar:
         (node,) = setup.execute(context)
         assert node.node_package == "rosnav_rl"
         assert node.node_executable == "action_server.py"
+
+
+HATEB_SIDECAR = ROSNAV_RL_SIDECAR.parents[1] / "hateb"
+
+
+class TestHatebControllerSidecar:
+    def _nodes(self, monkeypatch: pytest.MonkeyPatch, share: Path) -> list:
+        import ament_index_python.packages
+        from launch import LaunchContext
+        from launch.actions import OpaqueFunction
+
+        lookup = ament_index_python.packages.get_package_share_directory
+        monkeypatch.setattr(ament_index_python.packages, "get_package_share_directory", lambda name, *a, **k: str(share) if name == "agent_path_prediction" else lookup(name, *a, **k))
+        spec = importlib.util.spec_from_file_location("hateb_controller_launch", HATEB_SIDECAR / "controller.launch.py")
+        assert spec is not None
+        assert spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        ld = module.generate_launch_description()
+        context = LaunchContext()
+        context.launch_configurations.update({"namespace": "/env0/robot1", "env_namespace": "/env0", "use_sim_time": "true"})
+        (setup,) = [e for e in ld.entities if isinstance(e, OpaqueFunction)]
+        return setup.execute(context)
+
+    def test_starts_the_peds_bridge_and_the_prediction_server(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        assert {(n.node_package, n.node_executable) for n in self._nodes(monkeypatch, tmp_path)} == {
+            ("arena_planners", "cohan_peds_bridge"),
+            ("agent_path_prediction", "agent_path_predict"),
+        }
+
+    def test_people_arrive_in_the_frame_hateb_tracks_them_in(self) -> None:
+        import yaml
+
+        config = yaml.safe_load((HATEB_SIDECAR / "controller_config.yaml").read_text())
+        assert config["controller_plugins_dict"]["FollowPath"]["global_frame"] == "map"
+        assert "{'target_frame': 'map'}" in (HATEB_SIDECAR / "controller.launch.py").read_text()
+
+    def test_mode_switch_gets_the_controller_namespace(self) -> None:
+        import yaml
+
+        config = yaml.safe_load((HATEB_SIDECAR / "controller_config.yaml").read_text())
+        assert config["controller_plugins_dict"]["ns"] == "${namespace}"

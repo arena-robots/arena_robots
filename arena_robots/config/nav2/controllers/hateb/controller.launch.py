@@ -2,6 +2,7 @@
 
 import os
 
+from ament_index_python.packages import get_package_share_directory
 from arena_rclpy_mixins.launch_argument import LaunchArgument
 from launch import LaunchDescription
 from launch.actions import OpaqueFunction
@@ -19,9 +20,8 @@ def generate_launch_description() -> LaunchDescription:
     def _setup(context, *args, **kwargs):
         ns = namespace.substitution.perform(context)
         env_ns = env_namespace.substitution.perform(context)
-        sim_time = use_sim_time.substitution.perform(context)
+        sim_time = use_sim_time.substitution.perform(context).lower() in ('true', '1', 'yes')
 
-        target_frame = os.path.basename(env_ns.rstrip('/')) + '/map'
         arena_peds_abs = env_ns.rstrip('/') + '/arena_peds'
 
         bridge = Node(
@@ -31,12 +31,25 @@ def generate_launch_description() -> LaunchDescription:
             namespace=ns,
             output='screen',
             parameters=[
-                {'use_sim_time': sim_time.lower() in ('true', '1', 'yes')},
-                {'target_frame': target_frame},
+                {'use_sim_time': sim_time},
+                {'target_frame': 'map'},
             ],
             remappings=[('arena_peds', arena_peds_abs)],
         )
 
-        return [bridge]
+        prediction = Node(
+            package='agent_path_prediction',
+            executable='agent_path_predict',
+            name='agent_path_prediction',
+            namespace=ns,
+            output='screen',
+            parameters=[
+                {'use_sim_time': sim_time},
+                {'map_frame_id': 'map'},
+                {'goals_file': os.path.join(get_package_share_directory('agent_path_prediction'), 'cfg', 'goals_adream.yaml')},
+            ],
+        )
+
+        return [bridge, prediction]
 
     return LaunchDescription([*ld_items, OpaqueFunction(function=_setup)])

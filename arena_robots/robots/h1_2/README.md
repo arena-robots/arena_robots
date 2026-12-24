@@ -11,6 +11,8 @@ The Unitree H1-2 humanoid in its handless 27-DoF form, walking under Unitree's p
 | Meshes: the `meshes` submodule | `robots/h1_2_description/meshes` of unitree_ros, sparse checkout | `de7f712` | BSD-3-Clause |
 | Walking policy `motion.pt` and its gains and default pose | `deploy/pre_train/h1_2/motion.pt` and `deploy/deploy_mujoco/configs/h1_2.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `ea3003268d5d2e4b5004eb26d0969fbfdedced265ceeec7bf0b335309259cc80` | BSD-3-Clause |
 | The by-name default pose and per-joint gains | `legged_gym/envs/h1_2/h1_2_config.py` of unitree_rl_gym | `276801e` | BSD-3-Clause |
+| Leg armature 0.01 and friction loss 0.1 in `config/policies/rl_gym.yaml` | `resources/robots/h1_2/h1_2_12dof.xml` of unitree_rl_gym, the MuJoCo model the deploy config runs through `scene.xml` | `276801e` | BSD-3-Clause |
+| Torso, arm and wrist drives in `caps.yaml` | `deploy/deploy_real/configs/h1_2.yaml` of unitree_rl_gym | `276801e` | BSD-3-Clause |
 
 The xacro keeps the URDF's links, joints, inertials, limits and collisions unchanged. It adds
 the frame prefix to every name, rewrites the description's relative mesh paths to the submodule
@@ -39,7 +41,8 @@ The real robot estimates them, this model does not.
 ## Sensors
 
 The URDF frames `lidar_link`, `camera_link` and `imu_link` carry the Mid-360 lidar, the D435
-depth camera and an IMU from the component catalog (`assembly.yaml`).
+depth camera and an IMU from the component catalog (`assembly.yaml`). `camera_link` is the D435's
+left imager, so the camera part mounts with `at: imager` and its depth frame is that frame.
 
 ## Policy Assembly Variants (`robot:=h1_2[policy=<name>]`)
 

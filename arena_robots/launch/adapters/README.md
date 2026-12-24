@@ -3,7 +3,7 @@
 This directory contains per-bringup-kind launch files. They are implementation
 details of `arena_robots.bringup.*` classes, not public entry points.
 
-The public entry point is [`launch/bringup.launch.py`](../bringup.launch.py).
+The public entry point is [`launch/standalone.launch.py`](../standalone.launch.py).
 Users invoke that file; it selects and includes the appropriate file here based
 on the `bringup` argument.
 
@@ -14,7 +14,7 @@ on the `bringup` argument.
 Internals of `arena_robots.bringup.nav2.Nav2Bringup`. Instantiates a full nav2
 stack (map server, AMCL, planner, controller, bt_navigator, lifecycle manager)
 in the given namespace. Accepts launch arguments for planner selection
-(`global_planner`, `local_planner`, `inter_planner`), sim time, costmap frame,
+(`planner`, `controller`, `inter_planner`), sim time, costmap frame,
 and an optional `arena_env_node` name for map topic remapping (empty
 string = no remap, which is the standalone default). The companion
 `env_namespace` arg (the env-root namespace, e.g. `/arena/env_0`) is
@@ -23,7 +23,7 @@ not live under `arena_env_node`, such as `door_mask` for
 `nav2_mask_overlay_layer`. Planner selection is
 typically driven from
 [cap-scoped overrides](../../../../arena_bringup/BRINGUP.md#cap-scoped-overrides)
-at launch (`robot.mobile.local_planner:=teb`, etc.) which the task-generator
+at launch (`robot.mobile.controller:=teb`, etc.) which the task-generator
 forwards to this launch file. `params_overlay` names a YAML file (a bare name
 resolves to `config/nav2/overlays/<name>.yaml`) merged over `nav2.yaml`. Its
 top-level `substitutions:` mapping is instead merged over the planner configs,
@@ -43,14 +43,27 @@ no scans and publishes no TF, and the simulator keeps `map -> odom`. Nav2's life
 manager brings `slam_toolbox` up before the costmaps, and its absolute `/map` and
 `/map_metadata` are remapped into the robot's namespace.
 
+`composition` picks the processes of the nav2 servers. `true` (default) loads them and the lifecycle manager as
+components of one `nav2_container` per robot ([`src/nav2_container.cpp`](../../src/nav2_container.cpp)), each with
+its own executor thread. `false` (`robot.mobile.nav2.composition:=false`) runs each in its own process, under the
+same node names, topics, remaps, parameters and log levels. The container never unloads a plugin library, since
+nav2 servers destroy plugin objects after their library would be gone. On SIGINT or SIGTERM it joins the executor
+threads before the servers clean up, so no callback runs on a server that is being taken down. `slam_toolbox` stays a
+separate process.
+One container saves 9 processes per robot, which counts most with many envs in one runtime. It costs fault
+isolation: one dying nav2 node stops all nav2 nodes of that robot, and nothing restarts them. The lone
+`planner_server` of `global_planner:=nav2/<kind>` always runs in its own process.
+
 Velocity commands run through a chain of stamped topics inside nav2
 (`enable_stamped_cmd_vel` in [`nav2.yaml`](../../config/nav2/nav2.yaml)):
-`controller_server` -> `cmd_vel_nav` -> `velocity_smoother` ->
-`cmd_vel_smoothed` (where `behavior_server` also publishes) ->
-`collision_monitor` -> `cmd_vel_monitored` -> `twist_unstamper` -> `cmd_vel`.
+`controller_server` and `behavior_server` -> `cmd_vel_nav` -> `velocity_smoother` ->
+`cmd_vel_smoothed` -> `collision_monitor` -> `cmd_vel_monitored` -> `twist_unstamper` -> `cmd_vel`.
 `cmd_vel` stays the robot's public `Twist` topic. In `train_mode` the
 `collision_monitor` output goes to `cmd_vel_sink` and no `twist_unstamper`
 runs, so the RL agent's `cmd_vel` is the only command.
+
+`twist_unstamper` and `clearance_speed_relay` run in the robot's
+[helper process](#the-helper-process), not in this file.
 
 Every robot slows near obstacles to the speed `v` that stops it within 0.25 m, `v*t + v^2/(2a) = 0.25`,
 with `a` the linear `acceleration_limits` of its mobile cap (else its base `limits.acceleration`) and `t` one scan period of its first lidar
@@ -88,6 +101,18 @@ stack. The `task_server` will publish goals directly to a goal-pose topic.
 Use this for robots driven by an external planner that subscribes to a goal
 topic.
 
+## The helper process
+
+The small Python nodes of a robot share one process, `robot_helper`, started by
+[`helpers.py`](../../arena_robots/helpers.py) in the robot's namespace. A `Helper` names a
+node class, its parameters and its remaps. `Bringup.telemetry_helpers()` gives the
+`power_publisher` and `acoustics_publisher` of the robot, `Bringup.helpers()` what one part
+needs: `nav2` the `clearance_speed_relay` and `twist_unstamper`, `meshnav` its
+`meshnav_unstamper`. `RobotManager` and `launch/standalone.launch.py` collect them.
+The nodes keep names, topics and parameters of their own. One that fails to start is logged
+and the others run, and an exception in a callback is logged and the node goes on. If the
+process exits, the launch logs an error that names the nodes which are gone. Nothing restarts it.
+
 ## Adding a new bringup kind
 
 Create `<kind>.launch.py` here, then add a `Bringup` subclass in
@@ -96,4 +121,5 @@ Create `<kind>.launch.py` here, then add a `Bringup` subclass in
 `arena_robots/arena_robots/arena_robots/task_server_handlers/<task_kind>/`
 and declare them on the `Bringup` subclass via a `task_handlers: ClassVar`
 mapping `TaskKind` to a zero-arg loader function. The `task_server` reads
-that mapping directly, no central registry to update.
+that mapping directly, no central registry to update. Small Python nodes the part needs go
+into `helpers()`.

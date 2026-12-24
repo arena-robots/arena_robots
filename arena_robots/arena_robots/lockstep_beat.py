@@ -57,8 +57,8 @@ class LockstepBeat:
         if grace_s is not None:
             node.create_timer(_WATCHDOG_PERIOD, self._watchdog, clock=self._wall)
 
-    async def acquire(self, period_s: float) -> None:
-        """Register the channel on the first concurrent acquisition."""
+    async def acquire(self, period_s: float, *, exact: bool = False) -> None:
+        """Register the channel on the first concurrent acquisition, `exact` stops the sim at every due tick."""
         self._active += 1
         if self._active > 1:
             return
@@ -73,6 +73,7 @@ class LockstepBeat:
                     type="arena_runtime_msgs/msg/LockstepHeartbeat",
                     period_s=period_s,
                     hard=True,
+                    exact=exact,
                 )
             ]
         )

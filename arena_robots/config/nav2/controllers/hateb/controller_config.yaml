@@ -3,13 +3,12 @@ goal_checker_plugin_class: "hateb_local_planner::HATEBGoalChecker"
 controller_plugins:
  - FollowPath
 controller_plugins_dict:
+ ns: ${namespace}
  FollowPath:
    plugin: "hateb_local_planner::HATebLocalPlannerROS"
    ns: ${namespace}
    odom_topic: ${odom_frame:-odom}
-   # global_frame/map_frame/base_frame are overwritten at runtime from the nav2
-   # costmap (getGlobalFrameID/getBaseFrameID), set to match to avoid a transient mismatch
-   global_frame: ${frame:-}${odom_frame:-odom}
+   global_frame: map
    map_frame: ${frame:-}${odom_frame:-odom}
    base_frame: ${frame:-}${base_frame:-base_link}
    footprint_frame: ${frame:-}${base_frame:-base_link}
@@ -24,7 +23,7 @@ controller_plugins_dict:
      front_radius: 0.2
      rear_offset: 0.2
      rear_radius: 0.2
-     vertices: ${footprint}
+     vertices: ${robot_footprint}
 
    bt_mode_switch:
      bt_xml_path: "behavior_trees/all_modes_bt4.6.xml"
@@ -35,10 +34,10 @@ controller_plugins_dict:
 
    # robot kinematics
    robot:
-     max_vel_x: ${max_linear_vel:-0.5}
-     max_vel_x_backwards: ${max_linear_vel:-0.5}
+     max_vel_x: ${max_linear_vel}
+     max_vel_x_backwards: ${max_linear_vel}
      max_vel_y: ${max_lateral_vel:-0.0}
-     max_vel_theta: ${max_angular_vel:-1.0}
+     max_vel_theta: ${max_angular_vel}
      acc_lim_x: ${linear_acc:-0.5}
      acc_lim_y: ${lateral_acc:-0.5}
      acc_lim_theta: ${angular_acc:-0.5}

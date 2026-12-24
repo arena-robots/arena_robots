@@ -91,3 +91,12 @@ class TestAcceptsTaskKinds:
 
         b = NoneBringup(robot=robot, namespace="/robot1")
         assert TaskKind.GOTO_POSE in b.accepts_task_kinds
+
+
+def test_the_ego_noise_publisher_is_left_out_without_acoustics() -> None:
+    from arena_robots.bringup import BRINGUPS
+    from arena_robots.Robot import RobotIdentifier
+
+    bringup = BRINGUPS["mobile"].get("scripted")(robot=RobotIdentifier("jackal").resolve_sync(), namespace="/arena/env_0/arena_env_node/jackal")
+    assert [helper.name for helper in bringup.telemetry_helpers()] == ["power_publisher", "acoustics_publisher"]
+    assert [helper.name for helper in bringup.telemetry_helpers(acoustics=False)] == ["power_publisher"]

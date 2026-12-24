@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import struct
@@ -22,6 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 _LIDAR_TYPES = frozenset({"gpu_lidar", "gpu_ray", "ray", "lidar"})
 _FULL_TURN = 2.0 * math.pi
 _ARC_SEGMENTS = 16
+_VERTICAL = 0.9
 _TOLERANCE = 1e-3
 _DECIMALS = 6
 DIFF_DRIVE = "diff_drive_controller/DiffDriveController"
@@ -227,19 +229,27 @@ def _joint_tree(root: ET.Element) -> dict[str, list[tuple[ET.Element, str]]]:
     return children
 
 
+def _rotation(axis: np.ndarray, angle: float) -> np.ndarray:
+    x, y, z = axis / np.linalg.norm(axis)
+    cross = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + math.sin(angle) * cross + (1.0 - math.cos(angle)) * cross @ cross
+
+
+def _axis(joint: ET.Element) -> np.ndarray:
+    element = joint.find("axis")
+    axis = np.array(_floats((None if element is None else element.get("xyz")) or "1 0 0", 3))
+    return axis / np.linalg.norm(axis)
+
+
 def _motion(joint: ET.Element, position: float) -> np.ndarray:
     matrix = np.eye(4)
     kind = joint.get("type")
     if kind not in ("revolute", "continuous", "prismatic") or position == 0.0:
         return matrix
-    axis_element = joint.find("axis")
-    axis = np.array(_floats((None if axis_element is None else axis_element.get("xyz")) or "1 0 0", 3))
-    axis = axis / np.linalg.norm(axis)
     if kind == "prismatic":
-        matrix[:3, 3] = axis * position
+        matrix[:3, 3] = _axis(joint) * position
         return matrix
-    cross = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
-    matrix[:3, :3] = np.eye(3) + math.sin(position) * cross + (1.0 - math.cos(position)) * cross @ cross
+    matrix[:3, :3] = _rotation(_axis(joint), position)
     return matrix
 
 
@@ -261,6 +271,14 @@ def _link_poses(
             poses[child] = poses[parent] @ _transform(joint.find("origin")) @ motion
             queue.append(child)
     return poses
+
+
+def planar_mount(urdf: str, base_link: str, link: str) -> tuple[float, bool, float, float] | None:
+    """Bearing of `link`'s x axis from that of `base_link`, whether its z axis points down and its x and y in `base_link`, None for a link not below the base."""
+    pose = _link_poses(ET.fromstring(urdf), base_link).get(link)
+    if pose is None:
+        return None
+    return _rounded(math.atan2(float(pose[1, 0]), float(pose[0, 0]))), float(pose[2, 2]) < 0.0, _rounded(float(pose[0, 3])), _rounded(float(pose[1, 3]))
 
 
 def _collision_radius(link: ET.Element) -> float | None:
@@ -302,6 +320,17 @@ def wheel_joints(controller_type: str, params: Mapping[str, Any]) -> list[str]:
 def _joint_frames(root: ET.Element, base_link: str) -> dict[str, np.ndarray]:
     poses = _link_poses(root, base_link)
     return {str(joint.get("name")): poses[str(parent.get("link"))] @ _transform(joint.find("origin")) for joint in root.findall("joint") if (parent := joint.find("parent")) is not None and str(parent.get("link")) in poses}
+
+
+def _wheel_center(root: ET.Element, name: str) -> np.ndarray:
+    """Transform from a wheel joint to the center of its child link's round collision, where the wheel meets the ground."""
+    joint = next(j for j in root.findall("joint") if j.get("name") == name)
+    child = joint.find("child")
+    link = next((link for link in root.findall("link") if child is not None and link.get("name") == child.get("link")), None)
+    for collision in link.findall("collision") if link is not None else []:
+        if any(collision.find(f"geometry/{shape}") is not None for shape in ("cylinder", "sphere")):
+            return _transform(collision.find("origin"))
+    return np.eye(4)
 
 
 def _wheel_radius(root: ET.Element, names: Sequence[str]) -> float:
@@ -371,8 +400,14 @@ def drive_geometry(urdf: str, controller_type: str, params: Mapping[str, Any]) -
             raise ValueError(f"steering joints {steering} do not match the wheel joints {names} below {base_link}")
         places = [frames[name] for name in steering]
     else:
-        places = [frames[name] for name in names]
+        places = [frames[name] @ _wheel_center(root, name) for name in names]
     geometry: DriveGeometry = {"wheel_radius": radius, "wheel_positions_x": [_rounded(float(pose[0, 3])) for pose in places], "wheel_positions_y": [_rounded(float(pose[1, 3])) for pose in places]}
+    if controller_type == SWERVE_DRIVE:
+        contacts = [frames[name] @ _wheel_center(root, name) for name in names]
+        trails = [float(contact[0, 3] - pivot[0, 3]) for contact, pivot in zip(contacts, places, strict=True)]
+        if any(abs(trail) > _TOLERANCE for trail in trails):
+            raise ValueError(f"swerve wheels {names} trail their steering axes by {trails}, which the swerve controller does not model")
+        geometry["wheel_offsets"] = [_rounded(float(contact[1, 3] - pivot[1, 3])) for contact, pivot in zip(contacts, places, strict=True)]
     if controller_type == OMNI_DRIVE:
         joints = {str(joint.get("name")): joint for joint in root.findall("joint")}
         angles: list[float] = []
@@ -458,19 +493,65 @@ def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+def _dae_transform(node: ET.Element) -> np.ndarray:
+    matrix = np.eye(4)
+    for element in node:
+        kind = _local_name(element.tag)
+        if kind not in ("matrix", "translate", "rotate", "scale"):
+            continue
+        values = np.array((element.text or "").split(), dtype=float)
+        step = np.eye(4)
+        if kind == "matrix":
+            step = values.reshape(4, 4)
+        elif kind == "translate":
+            step[:3, 3] = values
+        elif kind == "rotate":
+            step[:3, :3] = _rotation(values[:3], math.radians(values[3]))
+        else:
+            step[:3, :3] = np.diag(values)
+        matrix = matrix @ step
+    return matrix
+
+
+def _dae_placements(node: ET.Element, pose: np.ndarray, nodes: Mapping[str | None, ET.Element]) -> list[tuple[str, np.ndarray]]:
+    """Id and pose of every geometry a COLLADA node and the nodes below it place."""
+    placed = pose @ _dae_transform(node)
+    out: list[tuple[str, np.ndarray]] = []
+    for element in node:
+        kind = _local_name(element.tag)
+        target = str(element.get("url")).lstrip("#")
+        if kind == "node":
+            out.extend(_dae_placements(element, placed, nodes))
+        elif kind == "instance_node" and target in nodes:
+            out.extend(_dae_placements(nodes[target], placed, nodes))
+        elif kind == "instance_geometry":
+            out.append((target, placed))
+    return out
+
+
+def _dae_geometry(geometry: ET.Element) -> np.ndarray:
+    sources = {element.get("id"): element for element in geometry.iter() if _local_name(element.tag) == "source"}
+    points = [np.zeros((0, 3))]
+    for vertices in (element for element in geometry.iter() if _local_name(element.tag) == "vertices"):
+        for entry in (element for element in vertices if _local_name(element.tag) == "input" and element.get("semantic") == "POSITION"):
+            source = sources.get(str(entry.get("source")).lstrip("#"))
+            if source is None:
+                continue
+            for array in (element for element in source if _local_name(element.tag) == "float_array"):
+                points.append(np.array((array.text or "").split(), dtype=float).reshape(-1, 3))
+    return np.vstack(points)
+
+
 def _dae_vertices(data: bytes) -> np.ndarray | None:
+    """Vertices of a COLLADA file where its scene places them, unplaced ones as stored for a file without a scene."""
     root = ET.fromstring(data)
-    sources = {element.get("id"): element for element in root.iter() if _local_name(element.tag) == "source"}
-    points: list[np.ndarray] = []
-    for mesh in (element for element in root.iter() if _local_name(element.tag) == "mesh"):
-        for vertices in (element for element in mesh if _local_name(element.tag) == "vertices"):
-            for entry in (element for element in vertices if _local_name(element.tag) == "input" and element.get("semantic") == "POSITION"):
-                source = sources.get(str(entry.get("source")).lstrip("#"))
-                if source is None:
-                    continue
-                for array in (element for element in source if _local_name(element.tag) == "float_array"):
-                    points.append(np.array((array.text or "").split(), dtype=float).reshape(-1, 3))
-    return np.vstack(points) if points else None
+    geometries = {str(element.get("id")): _dae_geometry(element) for element in root.iter() if _local_name(element.tag) == "geometry"}
+    nodes = {element.get("id"): element for element in root.iter() if _local_name(element.tag) == "node"}
+    shown = {str(element.get("url")).lstrip("#") for element in root.iter() if _local_name(element.tag) == "instance_visual_scene"}
+    scenes = [element for element in root.iter() if _local_name(element.tag) == "visual_scene" and str(element.get("id")) in shown]
+    placements = [placement for scene in scenes for placement in _dae_placements(scene, np.eye(4), nodes)] or [(name, np.eye(4)) for name in geometries]
+    points = [geometries[name] @ pose[:3, :3].T + pose[:3, 3] for name, pose in placements if name in geometries]
+    return np.vstack(points) if any(map(len, points)) else None
 
 
 def _mesh_vertices(uri: str, resolver: Callable[[str], Path | None]) -> np.ndarray | None:
@@ -585,6 +666,18 @@ def _reduce(hull: list[tuple[float, float]], max_vertices: int) -> list[tuple[fl
     return polygon
 
 
+def _steered_wheels(joint: ET.Element, pose: np.ndarray, mounted: list[tuple[ET.Element, str]]) -> dict[str, np.ndarray]:
+    """Poses of the wheels `mounted` on the link at `pose` when its `joint` steers them about a vertical axis, empty for any other joint."""
+    if joint.get("type") not in ("revolute", "continuous") or abs(float((pose[:3, :3] @ _axis(joint))[2])) < _VERTICAL:
+        return {}
+    wheels: dict[str, np.ndarray] = {}
+    for wheel, link in mounted:
+        placed = pose @ _transform(wheel.find("origin"))
+        if wheel.get("type") == "continuous" and abs(float((placed[:3, :3] @ _axis(wheel))[2])) < 1.0 - _VERTICAL:
+            wheels[link] = placed
+    return wheels
+
+
 def collision_outline(
     urdf: str,
     base_link: str,
@@ -592,7 +685,7 @@ def collision_outline(
     mesh_resolver: Callable[[str], Path | None] | None = None,
     positions: Mapping[str, float] | None = None,
 ) -> list[tuple[float, float]] | None:
-    """Ground-plane convex hull, counterclockwise and reduced to `max_vertices`, of the base, its fixed-joint links and its wheels at zero joint position, or of every link at `positions` (zero for the joints it omits) when given."""
+    """Ground-plane convex hull, counterclockwise and reduced to `max_vertices`, of the base, its fixed-joint links and its wheels, steered ones included, at zero joint position, or of every link at `positions` (zero for the joints it omits) when given."""
     resolver = mesh_resolver if mesh_resolver is not None else _default_resolver
     root = ET.fromstring(urdf)
     links = {str(link.get("name")): link for link in root.findall("link")}
@@ -606,8 +699,13 @@ def collision_outline(
         children = _joint_tree(root)
         for parent, pose in body.items():
             for joint, child in children.get(parent, []):
-                if joint.get("type") == "continuous" and child not in poses:
-                    poses[child] = pose @ _transform(joint.find("origin"))
+                if child in poses:
+                    continue
+                placed = pose @ _transform(joint.find("origin"))
+                wheels = _steered_wheels(joint, placed, children.get(child, []))
+                if wheels or joint.get("type") == "continuous":
+                    poses[child] = placed
+                poses.update(wheels)
     projected: list[tuple[float, float]] = []
     for name, pose in poses.items():
         link = links.get(name)
@@ -624,6 +722,13 @@ def collision_outline(
     if len(hull) < 3:
         return None
     return _reduce(hull, max_vertices)
+
+
+@functools.lru_cache(maxsize=32)
+def body_outline(urdf: str, base_link: str, standing: frozenset[tuple[str, float]] | None = None) -> tuple[tuple[float, float], ...] | None:
+    """`collision_outline` at the joint positions of `standing`, computed once per process for each rendered URDF."""
+    outline = collision_outline(urdf, base_link, positions=None if standing is None else dict(standing))
+    return None if outline is None else tuple(outline)
 
 
 def body_height(

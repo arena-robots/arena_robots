@@ -6,6 +6,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import typing
@@ -28,6 +29,21 @@ _OPTIM_MAP: dict[str, frozenset[str]] = {
     'no_camera': frozenset({'camera', 'depth', 'rgbd_camera'}),
     'no_lidar': frozenset({'ray', 'gpu_lidar'}),
 }
+
+_NOISE_SENSORS: dict[str, frozenset[str]] = {
+    'lidar': frozenset({'gpu_lidar', 'gpu_ray', 'lidar', 'ray'}),
+    'imu': frozenset({'imu'}),
+    'camera': frozenset({'camera', 'depth', 'depth_camera', 'multicamera', 'rgbd', 'rgbd_camera', 'wideanglecamera'}),
+    'gps': frozenset({'gps', 'navsat'}),
+}
+_NOISE_PLUGINS: dict[str, re.Pattern[str]] = {
+    'lidar': re.compile('laser|lidar|velodyne|ouster'),
+    'imu': re.compile('imu'),
+    'camera': re.compile('camera|openni|realsense'),
+    'gps': re.compile('gps|navsat'),
+}
+_NOISE_TAG = re.compile('noise|drift|bias', re.IGNORECASE)
+SENSOR_KINDS = tuple(_NOISE_SENSORS)
 
 
 @attrs.frozen
@@ -53,6 +69,41 @@ def _strip_sensors(root: ET.Element, tokens: Collection[str]) -> None:
         for child in list(parent):
             if child.tag.rpartition('}')[-1] == 'sensor' and child.attrib.get('type') in disabled_types:
                 parent.remove(child)
+
+
+def noise_elements(root: ET.Element, kinds: Collection[str]) -> list[tuple[ET.Element, ET.Element]]:
+    """Every (parent, element) that states noise, drift or bias in a sensor or sensor plugin of the given kinds."""
+    types = {sensor_type for kind in kinds for sensor_type in _NOISE_SENSORS[kind]}
+    plugins = [_NOISE_PLUGINS[kind] for kind in kinds]
+    found: list[tuple[ET.Element, ET.Element]] = []
+
+    def collect(element: ET.Element) -> None:
+        for child in element:
+            if _NOISE_TAG.search(child.tag.rpartition('}')[-1]):
+                found.append((element, child))
+            else:
+                collect(child)
+
+    def walk(element: ET.Element, within: str | None) -> None:
+        tag = element.tag.rpartition('}')[-1]
+        if tag == 'sensor':
+            within = element.attrib.get('type', '')
+            if within in types:
+                collect(element)
+                return
+        elif tag == 'plugin' and within is None and any(pattern.search(element.attrib.get('filename', '')) for pattern in plugins):
+            collect(element)
+            return
+        for child in element:
+            walk(child, within)
+
+    walk(root, None)
+    return found
+
+
+def _strip_noise(root: ET.Element, kinds: Collection[str]) -> None:
+    for parent, element in noise_elements(root, kinds):
+        parent.remove(element)
 
 
 def _patch_sensor_topics(root: ET.Element, patches: Sequence[tuple[str, str, str]]) -> None:
@@ -250,6 +301,32 @@ def _inject_ros2_control_joints(root: ET.Element, joints: Sequence[dict]) -> Non
             root.remove(tag)
 
 
+def _material_body(material: ET.Element) -> tuple[str | None, str | None]:
+    color = material.find("color")
+    texture = material.find("texture")
+    return (color.get("rgba") if color is not None else None, texture.get("filename") if texture is not None else None)
+
+
+def _name_materials(root: ET.Element) -> None:
+    """Gives every material that carries a color or texture a name of its own, so importers that key materials by name keep each color."""
+    top = [m for m in root.findall("material") if _material_body(m) != (None, None)]
+    defined = top + [m for m in root.iter("material") if _material_body(m) != (None, None) and m not in top]
+    taken = {m.get("name") for m in root.iter("material") if m.get("name")}
+    names: dict[tuple[str, tuple[str | None, str | None]], str] = {}
+    first: dict[str, tuple[str | None, str | None]] = {}
+    for material in defined:
+        name, body = material.get("name") or "", _material_body(material)
+        if name and first.setdefault(name, body) == body:
+            continue
+        if (name, body) not in names:
+            stem, index = name or "material", 1
+            while f"{stem}_{index}" in taken:
+                index += 1
+            names[name, body] = f"{stem}_{index}"
+            taken.add(names[name, body])
+        material.set("name", names[name, body])
+
+
 def _absolute_mesh_uris(root: ET.Element, base_dir: str) -> None:
     for elem in root.iter():
         if 'filename' not in elem.attrib:
@@ -338,7 +415,7 @@ def _control_joints(view: RobotView, resolved: ResolvedAssembly | None) -> list[
     return render_control_joints(resolved, Catalog(), prefix=view.assembly.prefix)
 
 
-def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None, xacro_args: Mapping[str, object]) -> tuple[ET.Element, list[dict[str, object]]]:
+def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None, xacro_args: Mapping[str, object], *, contact: bool = True) -> tuple[ET.Element, list[dict[str, object]]]:
     from arena_robots import urdf_patches
     from arena_robots.assembly import apply_frame_overrides
 
@@ -346,7 +423,8 @@ def _document(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict
     if resolved is not None:
         resolved = apply_frame_overrides(resolved, frames or {})
     root = _render_xacro(view, resolved, xacro_args)
-    urdf_patches.apply(root, view, resolved)
+    urdf_patches.apply(root, view, resolved, contact=contact)
+    _name_materials(root)
     return root, _control_joints(view, resolved)
 
 
@@ -357,6 +435,7 @@ class _Request:
     parts: dict[str, list[RequestPart]] = attrs.field(eq=False)
     frames: dict[str, str] | None = attrs.field(eq=False)
     policy: str | None = attrs.field(eq=False, default=None)
+    contact: bool = True
 
 
 def _request_key(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None, policy: str | None = None) -> str:
@@ -366,7 +445,7 @@ def _request_key(view: RobotView, parts: dict[str, list[RequestPart]], frames: d
 
 @functools.lru_cache(maxsize=256)
 def _canonical(request: _Request) -> str:
-    root, joints = _document(request.view, request.parts, request.frames, {})
+    root, joints = _document(request.view, request.parts, request.frames, {}, contact=request.contact)
     _lock_passive_joints(root)
     _inject_ros2_control_joints(root, joints)
     spec = request.view.resolve_policy(request.policy)
@@ -376,11 +455,11 @@ def _canonical(request: _Request) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
-def canonical(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None = None, *, policy: str | None = None) -> str:
-    """The instance's URDF before simulator options, memoized per view, parts, frames and policy."""
+def canonical(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None = None, *, policy: str | None = None, contact: bool = True) -> str:
+    """The instance's URDF before simulator options, memoized per view, parts, frames and policy, its wheels narrowed to their ground contact only with `contact`."""
     spec = view.resolve_policy(policy)
     policy_name = spec.name if spec is not None else None
-    return _canonical(_Request(_request_key(view, parts, frames, policy_name), view, parts, frames, policy_name))
+    return _canonical(_Request(_request_key(view, parts, frames, policy_name), view, parts, frames, policy_name, contact))
 
 
 def mass_split(view: RobotView, parts: dict[str, list[RequestPart]], frames: dict[str, str] | None = None, *, policy: str | None = None) -> dict[str, float]:
@@ -415,15 +494,17 @@ def serve(
     *,
     xacro_args: Mapping[str, object] | None = None,
     optim: Collection[str] = (),
+    noiseless: Collection[str] = (),
     sensor_topic_patches: Sequence[tuple[str, str, str]] = (),
     drives: Mapping[str, DriveSpec] | None = None,
     policy: str | None = None,
 ) -> ServedURDF:
-    """The URDF a simulator loads, written under ``<tempdir>/arena_robots/<sha256>.urdf``."""
+    """The URDF a simulator loads, its ``noiseless`` sensor kinds without noise, written under ``<tempdir>/arena_robots/<sha256>.urdf``."""
     root, joints = _document(view, parts, frames, xacro_args or {})
     _absolute_mesh_uris(root, str(view.path / "urdf"))
     if optim:
         _strip_sensors(root, optim)
+    _strip_noise(root, noiseless)
     _lock_passive_joints(root)
     _strip_unregistered_ros2_control(root, _registered_hardware_plugins())
     _inject_ros2_control_joints(root, joints)

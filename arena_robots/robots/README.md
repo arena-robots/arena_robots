@@ -108,7 +108,7 @@ mobile:                       # required, flat
   climbs: [stairs]            # optional, default []
   fall: {min_height: 0.5, max_roll: 0.8, max_pitch: 0.8}   # optional, m and rad, a walking base only
 
-  footprint_padding: 0.1      # optional
+  footprint_padding: 0.1      # optional, m on every side, or {front, back, side} in m
   inflation_radius: 0.9       # optional, default: outer radius of the padded footprint or radius, + 0.4
   polygons_dict:
     StopPolygon: {type: polygon, points: [...], action_type: stop}
@@ -226,16 +226,33 @@ them as params of the ros2_control joint only where `drives.<joint>` authors the
 
 `velocity_limits` and `acceleration_limits` flow into nav2 controller configs
 via `Nav2KinematicsDerivedYAML` substitution; controller YAMLs reference them
-as `${max_linear_vel:-default}` etc. To override a specific controller without
+as `${max_linear_vel}` etc., so `velocity_limits` is the one speed every classical
+controller plans at. A base without it plans at `actions.continuous` with a warning,
+and at 0.5 m/s when it has neither. To override a specific controller without
 touching the `mobile` section, replace the substitution with a literal value in that
 controller YAML. The same substitution emits `${motion_model}`, MPPI's motion
 model (`Omni` when `is_holonomic`, `Ackermann` when `min_turning_radius` is
 above 0, else `DiffDrive`), and for a car-like base `${turning_radius}`, the
 `min_turning_radius` that MPPI's Ackermann constraint and the Smac Hybrid
-planner turn at. The velocity smoother reads its lateral entries from
+planner turn at. MPPI also gets `${mppi_time_steps}`, `${mppi_prune_distance}` and
+`${mppi_v_std}` from the top speed (`mppi_speed_params` in `nav2.py`): it drives no
+faster than the pruned path over the horizon, so the path covers top speed times the
+horizon, the horizon shortens from 5.6 s until that fits the local costmap, and the
+speed sampling widens above 1 m/s. DWB gets `${dwb_forward_prune_distance}`, the path
+length its rollout covers at top speed, and the rotation shim `${shim_sampling_distance}`,
+a heading point the base has not passed yet when a new plan arrives. Pure pursuit, alone or
+under the shim, looks ahead as far as the base drives in 1.2 s at its current speed, between
+`${pursuit_min_lookahead}` (0.6 m) and `${pursuit_max_lookahead}` at top speed, and slows down in
+curves tighter than `${pursuit_slowdown_radius}`, top speed times 1.8 s and at least 0.9 m. The velocity smoother reads its lateral entries from
 `max_lateral_vel`, `min_lateral_vel`, `lateral_acc` and `lateral_decel`, 0 for a
 robot whose `velocity_limits` have no `lateral` (`lateral_acc` is the linear
-acceleration when only the velocity is lateral). The HATEB footprint model takes
+acceleration when only the velocity is lateral). Without `acceleration_limits`
+every controller and the smoother get 2.5 m/s^2 and 3.2 rad/s^2, each bounded by
+the base's own `limits.acceleration`. A base that drives
+sideways declares `lateral`: without it the DRL bridge passes sideways commands
+unbounded. With it the controllers read the sideways speed of the odometry, which
+below 0.5 m/s counts as 0 for every other base (`${min_y_velocity_threshold}`).
+Pure pursuit turns in place at `acceleration_limits.angular`. The HATEB footprint model takes
 `radius` and `footprint`, its `wheelbase` is the front to rear distance of the
 drive controller's wheel joints in the rendered URDF (1.0 without one), and
 slam_toolbox maps out to `laser.range`.
@@ -292,7 +309,7 @@ path back-tracking fails across some stair terraces.
 
 `rosnav_rl.agent` names the agent directory under `ROSNAV_AGENTS_DIR` (else
 `$ARENA_DATA_DIR/agents`). At launch the `rosnav_rl` bringup, and the `nav2`
-bringup with `local_planner=rosnav_rl`, compare the continuous action ranges in
+bringup with `controller=rosnav_rl`, compare the continuous action ranges in
 the agent's `training_config.yaml` with the instance's effective
 `velocity_limits` (linear, angular, and lateral on a holonomic base) and log a
 warning naming both ranges when they differ. A missing or unreadable agent
@@ -321,7 +338,7 @@ convex ground outline of the base's collision geometry), `body.height` (the
 vertical extent of every link's collision geometry and sensor frames at zero joint position) and
 `body.mass` are read lazily from the canonical URDF and are not overridable.
 
-`RobotCaps.rendered_urdf()` is the canonical URDF of an instance ([`arena_robots.served_urdf`](../arena_robots/served_urdf.py)): the xacro of the robot or its assembly wrapper with frame overrides and default arguments, passive joints locked, assembly control joints injected and effort state interfaces ensured, mesh URIs untouched. `RobotCaps.served_urdf(...)` runs the same pipeline with the simulator's xacro arguments, sensors stripped per `optim`, unregistered `ros2_control` hardware stripped and sensor topics patched, and writes it with absolute `file://` mesh URIs to `<tempdir>/arena_robots/<sha256>.urdf`. Every simulator, MoveIt and the CHAMP bringup load that file. `RobotView.control_config(sim)`, `bringup_launch` and `srdf_source` are the other file accessors, and no module outside the arena_robots API reads robot files (`tests/test_robot_files_seam.py`).
+`RobotCaps.rendered_urdf()` is the canonical URDF of an instance ([`arena_robots.served_urdf`](../arena_robots/served_urdf.py)): the xacro of the robot or its assembly wrapper with frame overrides and default arguments, passive joints locked, assembly control joints injected and effort state interfaces ensured, mesh URIs untouched. `RobotCaps.served_urdf(...)` runs the same pipeline with the simulator's xacro arguments, sensors stripped per `optim`, noise stripped from the `noiseless` sensor kinds, unregistered `ros2_control` hardware stripped and sensor topics patched, and writes it with absolute `file://` mesh URIs to `<tempdir>/arena_robots/<sha256>.urdf`. Every simulator, MoveIt and the CHAMP bringup load that file. `RobotView.control_config(sim)`, `bringup_launch` and `srdf_source` are the other file accessors, and no module outside the arena_robots API reads robot files (`tests/test_robot_files_seam.py`).
 
 `urdf_patches.yaml` in a robot directory or a component directory ([`arena_robots.urdf_patches`](../arena_robots/urdf_patches.py)) corrects the URDF of an instance right after the render, so `canonical()`, `serve()` and every fact derived from them see it. Each entry carries a `reason` and a `source` (where the corrected value comes from) and is one of:
 
@@ -331,6 +348,7 @@ vertical extent of every link's collision geometry and sensor frames at zero joi
 - `link` plus `inertia_scale`.
 - `link` plus `inertia: from_collision`: the inertia tensor of the link's single box, cylinder or sphere collision at the link's mass, rotated by the collision `rpy`, about an inertial origin set to the collision origin. A link without exactly one such collision raises.
 - `link` plus `collision: {box: [x, y, z], xyz: [...], rpy: [...]}`: adds a box collision to the link (`xyz` and `rpy` default to zero), for geometry the vendor collision leaves out such as bumpers and fenders.
+- `link` plus `contact: center`: every cylinder collision of the link is narrowed to 1 mm about the same origin, so a wheel touches the ground under its center, where Gazebo grips a wide cylinder at one of its edges. A link without a cylinder collision raises. The body outline and the footprint take the wheel at its full width.
 
 A family component (`arm/ur`) keys its entries under `variants:`, any other file lists them under `patches:`. Link and joint names are written as in the owner's own xacro, component names without the placement stem, and a name the render lacks raises.
 
@@ -364,7 +382,7 @@ A value is written once, by its owner. The URDF (after `urdf_patches.yaml`) is t
 | Power model wheels (`wheel_radius_m`, `num_wheels`) | the drive geometry and the drive controller's wheel joint count | `RobotView.power_profile`, the `power` section keeps the electrical and loss terms |
 | CHAMP gait speeds | `mobile.limits` velocity bounds, the rest of the gait in `champ/gait.yaml` | the CHAMP bringup's `gait_config`, written per instance by `champ.served_champ_files` |
 | CHAMP joint and link maps | the URDF: the four leg chains below the base frame, classified by their hip joint origins | the CHAMP bringup's `joints_map` and `links_map`, written per instance by `champ.served_champ_files` |
-| Footprint and radius (`mobile.footprint`, `mobile.radius`) | the URDF collision geometry | the convex ground outline of the base (`body.outline`), of every link at the standing pose of the walking policy for a robot with one, and the circumradius of the effective footprint, provenance `urdf`, overridable per instance, never authored in the `mobile` section (`footprint_padding` stays authored) |
+| Footprint and radius (`mobile.footprint`, `mobile.radius`) | the URDF collision geometry | `body.outline`, the convex ground outline of the base with its fixed links and its wheels (steered ones included), of every link at the standing pose of the walking policy for a robot with one, and the circumradius of the effective footprint, provenance `urdf`, overridable per instance, never authored in the `mobile` section (`footprint_padding` stays authored) |
 | Holonomy (`mobile.is_holonomic`) | the drive controller of `control.yaml`, `champ/gait.yaml` and the walking policy, the `mobile` section for a base with none of them | true for a mecanum, swerve or omni drive controller, a CHAMP gait or a walking policy, false for diff drive or a base with `drive: false`, provenance `derived`, overridable per instance |
 | Lift range (`lift.<name>.limits`), gripper effort (`gripper.<name>.max_effort`) | the lift or gripper joint's URDF `<limit>` | the direct adapters, authored only where a deliberate value differs from the URDF |
 | Lidar geometry (`mobile.laser`) | the lidar component's xacro arguments (a bracket on the part) or the URDF | read from the scan sensor of the rendered URDF on the primary lidar (the first `laserscan` sensor), never authored in the `mobile` section |
@@ -437,13 +455,15 @@ An optional sibling `control.<sim>.yaml` (`sim` a `SimSimulator` value such as
 `gazebo`, `isaac` or `mujoco`) overlays `control.yaml` key by key in that
 simulator only, for a value the simulator's physics needs and the real robot
 does not. [`jackal/control.gazebo.yaml`](jackal/control.gazebo.yaml) sets the
-`wheel_separation_multiplier` Gazebo's skid steer turns at.
+`wheel_separation_multiplier` Gazebo's skid steer turns at, and
+[`husky/control.mujoco.yaml`](husky/control.mujoco.yaml) the one MuJoCo's turns at.
 
 The drive controller's limit values are not written in `control.yaml` either, only its `has_velocity_limits` and `has_acceleration_limits` flags per axis, the keys come from `mobile.limits` at spawn. The drive controller's `base_frame_id` and `odom_frame_id` are not written in `control.yaml` either, `effective_control_yaml` sets them from `base_frame` and `mobile.odom_frame` of the instance. The drive controller's geometry is not written in `control.yaml`: `wheel_radius`,
 `wheel_separation` (diff drive), `kinematics.wheels_radius` and
 `kinematics.sum_of_robot_center_projection_on_X_Y_axis` (mecanum),
 `wheel_positions_x`, `wheel_positions_y` (swerve at the steering joints, omni at
-the wheel joints) and `wheel_angles` (omni, the rolling direction of each wheel
+the wheel joints), `wheel_offsets` (swerve, each wheel's ground contact along its
+axle from the steering axis) and `wheel_angles` (omni, the rolling direction of each wheel
 axle) come from the URDF at spawn.
 
 Every simulator spawns a joint at the `initial_value` of its ros2_control

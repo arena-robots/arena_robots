@@ -2,7 +2,7 @@
 <robot xmlns:xacro="http://wiki.ros.org/xacro">
   <xacro:include filename="$(find realsense2_description)/urdf/_d435.urdf.xacro" />
 
-  <xacro:macro name="d435_depth" params="name parent_link frame topic *origin">
+  <xacro:macro name="d435_depth" params="name parent_link frame topic at:=screw *origin">
     <link name="${frame}" />
     <joint name="${frame}_joint" type="fixed">
       <xacro:insert_block name="origin" />
@@ -10,9 +10,17 @@
       <child link="${frame}" />
     </joint>
 
-    <xacro:sensor_d435 parent="${frame}" name="${name}" use_nominal_extrinsics="true">
-      <origin xyz="0 0 0" rpy="0 0 0" />
-    </xacro:sensor_d435>
+    <xacro:unless value="${at in ('screw', 'imager')}">${xacro.fatal('d435_depth: at is ' + str(at) + ', give screw or imager')}</xacro:unless>
+    <xacro:if value="${at == 'screw'}">
+      <xacro:sensor_d435 parent="${frame}" name="${name}" use_nominal_extrinsics="true">
+        <origin xyz="0 0 0" rpy="0 0 0" />
+      </xacro:sensor_d435>
+    </xacro:if>
+    <xacro:if value="${at == 'imager'}">
+      <xacro:sensor_d435 parent="${frame}" name="${name}" use_nominal_extrinsics="true">
+        <origin xyz="-0.0106 -0.0175 -0.0125" rpy="0 0 0" />
+      </xacro:sensor_d435>
+    </xacro:if>
 
     <gazebo reference="${name}_depth_frame">
       <sensor name="${name}" type="depth_camera">

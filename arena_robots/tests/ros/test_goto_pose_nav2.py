@@ -135,6 +135,8 @@ class TestGotoPoseHandlerNav2Execute:
         goto_rig.cancel(first)
         second = goto_rig.send()
         until(lambda: nav2.received == 2, "second nav2 goal")
+        assert nav2.events[:2] == ["start", "end"]
+        until(lambda: len(nav2.events) >= 3, "second nav2 start")
         assert nav2.events[:3] == ["start", "end", "start"]
         nav2.holding = False
         goto_rig.result(second)
@@ -311,7 +313,7 @@ def _behavior_output(goto_rig, stamp):
     from arena_rclpy_mixins.Time import Time
     from geometry_msgs.msg import TwistStamped
 
-    pub = goto_rig.peer.create_publisher(TwistStamped, f"{goto_rig.namespace}/cmd_vel_smoothed", 10)
+    pub = goto_rig.peer.create_publisher(TwistStamped, f"{goto_rig.namespace}/cmd_vel_nav", 10)
     until(lambda: pub.get_subscription_count() == 1, "behavior output subscription")
     msg = TwistStamped()
     msg.header.stamp = Time.from_float(stamp).to_msg()

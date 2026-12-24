@@ -13,6 +13,7 @@ TRAINED_ANGULAR_MAX = 1.0
 LATERAL_LIMIT = {"g1": 0.3, "h1": 0.5, "h1_2": 0.5}
 FOOTPRINT_SPAN = {"g1": (0.3223, 0.3634), "h1": (0.391, 0.5122), "h1_2": (0.3687, 0.516)}
 FALL_LIMITS = {"g1": (0.5, 0.8, 0.8), "h1": (0.5131, 1.0472, 1.0472), "h1_2": (0.5076, 1.0472, 1.0472)}
+FOOTPRINT_PADDING = {"g1": 0.12, "h1": 0.18, "h1_2": 0.15}
 
 
 @pytest.mark.parametrize("robot", [pytest.param(robot, marks=pytest.mark.requires_installed(robot)) for robot in FALL_LIMITS])
@@ -35,7 +36,7 @@ def test_effective_caps_and_fall_limits(robot: str) -> None:
     ys = [y for _, y in mobile.footprint]
     assert max(xs) - min(xs) == pytest.approx(span_x, abs=1e-3)
     assert max(ys) - min(ys) == pytest.approx(span_y, abs=1e-3)
-    assert mobile.footprint_padding == pytest.approx(0.05)
+    assert mobile.footprint_padding.uniform == pytest.approx(FOOTPRINT_PADDING[robot])
 
     assert mobile.laser is not None
     assert mobile.laser.num_beams == 1080
@@ -48,6 +49,14 @@ def test_effective_caps_and_fall_limits(robot: str) -> None:
     assert mobile.fall.max_roll == pytest.approx(max_roll)
     assert mobile.fall.max_pitch == pytest.approx(max_pitch)
     assert caps.warnings() == []
+
+
+@pytest.mark.parametrize("robot", FALL_LIMITS)
+def test_the_body_outline_is_the_footprint_of_the_standing_pose(robot: str) -> None:
+    pytest.importorskip("xacro", reason="xacro CLI required to render URDF")
+    caps = RobotIdentifier(robot).resolve_sync().effective_caps({})
+    assert caps.body.outline is not None
+    assert caps.mobile.footprint == [[round(x, 4), round(y, 4)] for x, y in caps.body.outline]
 
 
 def test_the_rl_lab_variant_clamps_the_discrete_turns_to_its_yaw_limit() -> None:

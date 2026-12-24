@@ -1,0 +1,9 @@
+patches:
+  - link: wheel_left_link
+    contact: center
+    reason: Gazebo grips the 4 cm wide wheel cylinder at its outer edge, so the base turns at 0.910 of the command
+    source: wheel separation 0.4044 m over 0.4444 m at the outer edges, 0.910 measured in Gazebo turning in place
+  - link: wheel_right_link
+    contact: center
+    reason: Gazebo grips the 4 cm wide wheel cylinder at its outer edge, so the base turns at 0.910 of the command
+    source: wheel separation 0.4044 m over 0.4444 m at the outer edges, 0.910 measured in Gazebo turning in place

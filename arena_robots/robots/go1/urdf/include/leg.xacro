@@ -170,5 +170,44 @@
             </inertial>
         </link>
 
+        <joint name="${prefix}${name}_hip_rotor_joint" type="fixed">
+            <origin rpy="0 0 0" xyz="${hip_rotor_offset_x*front_hind} ${hip_rotor_offset_y*mirror} 0"/>
+            <parent link="${prefix}trunk"/>
+            <child link="${prefix}${name}_hip_rotor"/>
+        </joint>
+        <link name="${prefix}${name}_hip_rotor">
+            <inertial>
+                <origin rpy="0 0 0" xyz="0 0 0"/>
+                <mass value="${hip_rotor_mass}"/>
+                <inertia ixx="${hip_rotor_ixx}" ixy="0.0" ixz="0.0" iyy="${hip_rotor_iyy}" iyz="0.0" izz="${hip_rotor_izz}"/>
+            </inertial>
+        </link>
+
+        <joint name="${prefix}${name}_thigh_rotor_joint" type="fixed">
+            <origin rpy="0 0 0" xyz="0 ${thigh_rotor_offset_y*mirror} 0"/>
+            <parent link="${prefix}${name}_hip"/>
+            <child link="${prefix}${name}_thigh_rotor"/>
+        </joint>
+        <link name="${prefix}${name}_thigh_rotor">
+            <inertial>
+                <origin rpy="0 0 0" xyz="0 0 0"/>
+                <mass value="${thigh_rotor_mass}"/>
+                <inertia ixx="${thigh_rotor_ixx}" ixy="0.0" ixz="0.0" iyy="${thigh_rotor_iyy}" iyz="0.0" izz="${thigh_rotor_izz}"/>
+            </inertial>
+        </link>
+
+        <joint name="${prefix}${name}_calf_rotor_joint" type="fixed">
+            <origin rpy="0 0 0" xyz="0 ${calf_rotor_offset_y*mirror} 0"/>
+            <parent link="${prefix}${name}_thigh"/>
+            <child link="${prefix}${name}_calf_rotor"/>
+        </joint>
+        <link name="${prefix}${name}_calf_rotor">
+            <inertial>
+                <origin rpy="0 0 0" xyz="0 0 0"/>
+                <mass value="${calf_rotor_mass}"/>
+                <inertia ixx="${calf_rotor_ixx}" ixy="0.0" ixz="0.0" iyy="${calf_rotor_iyy}" iyz="0.0" izz="${calf_rotor_izz}"/>
+            </inertial>
+        </link>
+
     </xacro:macro>
 </robot>

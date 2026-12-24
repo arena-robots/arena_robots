@@ -18,6 +18,7 @@ from arena_robots.caps import MobileSpec
 from arena_robots.task_kinds import TaskKind
 
 AGENT_CONFIG_NAME = "training_config.yaml"
+CHECKPOINTS = ("best_model.zip", "last_model.zip")
 
 
 def _load_goto_pose_rosnav_rl() -> type:
@@ -33,6 +34,18 @@ def agents_root(environ: Mapping[str, str]) -> Path | None:
     if environ.get("ARENA_DATA_DIR"):
         return Path(environ["ARENA_DATA_DIR"]).expanduser() / "agents"
     return None
+
+
+def require_checkpoint(robot_name: str, agent_name: str, environ: Mapping[str, str] = os.environ) -> None:
+    """Raise FileNotFoundError when the agent's directory holds neither checkpoint the inference loads."""
+    root = agents_root(environ)
+    if root is None:
+        return
+    agent_dir = root / agent_name
+    if any((agent_dir / name).is_file() for name in CHECKPOINTS):
+        return
+    available = sorted(path.parent.name for name in CHECKPOINTS for path in root.glob(f"*/{name}")) if root.is_dir() else []
+    raise FileNotFoundError(f"robot {robot_name!r}: agent {agent_name!r} at {agent_dir} has neither {' nor '.join(CHECKPOINTS)}, agents with a checkpoint under {root}: {sorted(set(available)) or 'none'}")
 
 
 def saved_action_ranges(config: Path) -> dict[str, tuple[float, float]]:
@@ -121,6 +134,8 @@ class RosnavRlBringup(Bringup):
         agent_name = agent or str(cfg.get("agent", ""))
         if not agent_name and not train_mode:
             raise ValueError(f"rosnav_rl bringup for '{self.robot.name}' missing required 'agent': set caps.yaml mobile 'rosnav_rl.agent' or pass robot.mobile.agent:=<name>")
+        if not train_mode:
+            require_checkpoint(self.robot.name, agent_name)
         rate = float(cfg.get("control_rate", 0.0)) if control_rate is None else float(control_rate)
         lo = float(cfg.get("min_lookahead_dist", 0.5)) if min_lookahead_dist is None else float(min_lookahead_dist)
         hi = float(cfg.get("max_lookahead_dist", 2.5)) if max_lookahead_dist is None else float(max_lookahead_dist)

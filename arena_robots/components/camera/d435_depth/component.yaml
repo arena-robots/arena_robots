@@ -6,7 +6,9 @@ xacro:
     parent_link: "${prefix}${parent}"
     frame: "${prefix}${mount}"
     topic: "${topic:-${mount}}"
-  args: {}
+    at: "${at:-screw}"
+  args:
+    at: screw
 sensor:
   gz:
     - name: "${name:-${mount}}_info"

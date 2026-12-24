@@ -11,14 +11,29 @@ from arena_robots.assembly import RequestPart
 from arena_robots.catalog import render_wrapper_xacro
 from arena_robots.Robot import RobotIdentifier, RobotView
 from arena_robots.served_urdf import (
+    SENSOR_KINDS,
     _ensure_effort_state,
     _lock_passive_joints,
+    _name_materials,
     _patch_sensor_topics,
     _strip_sensors,
     _strip_unregistered_ros2_control,
     canonical,
+    noise_elements,
     serve,
 )
+
+ALL_ROBOTS = sorted(path.parent.name for path in (Path(__file__).resolve().parents[2] / "arena_robots" / "robots").glob("*/model_params.yaml"))
+NOISY_URDF = """
+<robot name="x">
+  <gazebo reference="a"><sensor name="lidar" type="gpu_lidar"><lidar><scan/><noise><stddev>0.01</stddev></noise></lidar></sensor></gazebo>
+  <gazebo reference="a"><sensor name="imu" type="imu"><imu><angular_velocity><x><noise><bias_mean>1e-5</bias_mean></noise></x></angular_velocity></imu></sensor></gazebo>
+  <gazebo reference="a"><sensor name="cam" type="depth"><camera><noise><stddev>0.007</stddev></noise></camera></sensor></gazebo>
+  <gazebo reference="a"><sensor name="fix" type="navsat"><navsat><position_sensing><horizontal><noise/></horizontal></position_sensing></navsat></sensor></gazebo>
+  <gazebo><plugin name="imu" filename="libhector_gazebo_ros_imu.so"><rateDrift>0.005</rateDrift></plugin></gazebo>
+  <gazebo><plugin name="gps" filename="libhector_gazebo_ros_gps.so"><drift>0.0001</drift></plugin></gazebo>
+</robot>
+"""
 
 URDF = """
 <robot name="x">
@@ -368,3 +383,71 @@ def test_robot_caps_serve_without_arguments(require_installed):
     served = caps.served_urdf()
     assert served.path.is_file()
     assert caps.rendered_urdf() == canonical(view, {})
+
+
+@pytest.mark.parametrize(("kind", "left"), [("lidar", 5), ("imu", 4), ("camera", 5), ("gps", 4)])
+def test_noise_elements_are_those_of_the_given_kind(kind, left):
+    root = ET.fromstring(NOISY_URDF)
+    assert len(noise_elements(root, SENSOR_KINDS)) == 6
+    for parent, element in noise_elements(root, [kind]):
+        parent.remove(element)
+    assert len(noise_elements(root, SENSOR_KINDS)) == left
+    assert not noise_elements(root, [kind])
+
+
+@pytest.mark.parametrize("robot", ALL_ROBOTS)
+def test_every_robot_serves_noiseless_sensors(robot, require_installed):
+    pytest.importorskip("xacro")
+    require_installed(robot)
+    view = RobotIdentifier(robot).resolve_sync()
+    noisy = ET.fromstring(serve(view, {}).description)
+    quiet = ET.fromstring(serve(view, {}, noiseless=SENSOR_KINDS).description)
+    sensors = [(sensor.get("name"), sensor.get("type")) for sensor in noisy.iter("sensor")]
+    assert [(sensor.get("name"), sensor.get("type")) for sensor in quiet.iter("sensor")] == sensors
+    left = {element.tag for sensor in quiet.iter("sensor") for element in sensor.iter() if "noise" in element.tag.lower()}
+    assert left == set()
+    for parent, element in noise_elements(noisy, SENSOR_KINDS):
+        parent.remove(element)
+    assert ET.tostring(quiet) == ET.tostring(noisy)
+
+
+def _materials(root: ET.Element) -> list[tuple[str | None, str | None]]:
+    return [(m.get("name"), None if (color := m.find("color")) is None else color.get("rgba")) for m in root.iter("material")]
+
+
+def test_unnamed_materials_get_one_name_per_color():
+    root = ET.fromstring('<robot name="x"><link name="a"><visual><material name=""><color rgba="0.1 0.1 0.1 1"/></material></visual><visual><material><color rgba="1 1 1 1"/></material></visual><visual><material name=""><color rgba="0.1 0.1 0.1 1"/></material></visual></link></robot>')
+    _name_materials(root)
+    assert _materials(root) == [("material_1", "0.1 0.1 0.1 1"), ("material_2", "1 1 1 1"), ("material_1", "0.1 0.1 0.1 1")]
+
+
+def test_a_name_with_two_colors_keeps_the_first_and_renames_the_other():
+    root = ET.fromstring('<robot name="x"><material name="grey"><color rgba="0.2 0.2 0.2 1"/></material><material name="grey_1"><color rgba="0 0 1 1"/></material><link name="a"><visual><material name="grey"><color rgba="0.5 0.5 0.5 1"/></material></visual><visual><material name="grey"/></visual></link></robot>')
+    _name_materials(root)
+    assert _materials(root) == [("grey", "0.2 0.2 0.2 1"), ("grey_1", "0 0 1 1"), ("grey_2", "0.5 0.5 0.5 1"), ("grey", None)]
+
+
+def test_a_top_level_material_keeps_its_name_over_an_earlier_inline_one():
+    root = ET.fromstring('<robot name="x"><link name="a"><visual><material name="orange"><color rgba="0.75 0.75 0.75 1"/></material></visual></link><link name="b"><visual><material name="orange"/></visual></link><material name="orange"><color rgba="1 0.42 0.04 1"/></material></robot>')
+    _name_materials(root)
+    assert _materials(root) == [("orange_1", "0.75 0.75 0.75 1"), ("orange", None), ("orange", "1 0.42 0.04 1")]
+
+
+def test_materials_with_names_of_their_own_stay_as_written():
+    text = '<robot name="x"><material name="red"><color rgba="1 0 0 1"/></material><link name="a"><visual><material name="red"><color rgba="1 0 0 1"/></material></visual><visual><material name=""/></visual></link></robot>'
+    root = ET.fromstring(text)
+    _name_materials(root)
+    assert ET.tostring(root, encoding="unicode") == ET.tostring(ET.fromstring(text), encoding="unicode")
+
+
+@pytest.mark.parametrize("robot", ALL_ROBOTS)
+def test_every_robot_gives_each_material_color_its_own_name(robot, require_installed):
+    pytest.importorskip("xacro")
+    require_installed(robot)
+    root = ET.fromstring(canonical(RobotIdentifier(robot).resolve_sync(), {}))
+    colors: dict[str, set[str | None]] = {}
+    for name, rgba in _materials(root):
+        if rgba is not None:
+            assert name, f"{robot}: a material with color {rgba} has no name"
+            colors.setdefault(name, set()).add(rgba)
+    assert {name: rgbas for name, rgbas in colors.items() if len(rgbas) > 1} == {}

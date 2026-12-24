@@ -266,6 +266,36 @@ class LaserAngle:
     increment: float
 
 
+@attrs.define(frozen=True)
+class FootprintPadding:
+    """`footprint_padding` of the mobile cap in m: one number for every side, or `{front, back, side}`."""
+
+    front: float
+    back: float
+    side: float
+
+    @classmethod
+    def parse(cls, value: object) -> FootprintPadding:
+        if isinstance(value, dict):
+            keys = {'front', 'back', 'side'}
+            if set(value) != keys:
+                raise ValueError(f"footprint_padding: a mapping needs exactly the keys {sorted(keys)}; got {sorted(value)}")
+            return cls(front=float(value['front']), back=float(value['back']), side=float(value['side']))
+        if isinstance(value, bool) or not isinstance(value, int | float | str):
+            raise ValueError(f"footprint_padding: must be a number or a mapping of front, back and side; got {type(value).__name__}")
+        uniform = float(value)
+        return cls(front=uniform, back=uniform, side=uniform)
+
+    @property
+    def uniform(self) -> float | None:
+        """The padding when every side has the same, else None."""
+        return self.front if self.front == self.back == self.side else None
+
+    def pad(self, footprint: list[list[float]]) -> list[list[float]]:
+        """`footprint` with every vertex moved outward along x and y as nav2 pads, front for x > 0, back for x < 0, side for y != 0."""
+        return [[round(x + (self.front if x > 0 else -self.back if x < 0 else 0.0), 6), round(y + math.copysign(self.side, y) if y else 0.0, 6)] for x, y in footprint]
+
+
 @attrs.define(slots=False)
 class LaserSpec:
     """Laser scanner geometry, consumed by both nav2 AMCL and RL observation stacks."""
@@ -421,7 +451,7 @@ def _clamp_to_limits(data: dict[str, typing.Any], notes: list[str]) -> None:
 
 
 def normalize_mobile(data: dict[str, typing.Any], overrides: typing.Mapping[str, object], *, label: str, known: frozenset[str], notes: list[str] | None = None) -> dict[str, typing.Any]:
-    """The mobile cap with the planner limits defaulted to an authored ``limits``, ``limits`` materialized from ``planar``, ``actions.continuous`` defaulted to ``velocity_limits``, ``overrides`` applied, and the planner limits clamped to ``limits`` on every axis, a clamp noted unless an override of ``limits`` caused it."""
+    """The mobile cap with the planner limits defaulted to an authored ``limits`` and ``velocity_limits`` to ``actions.continuous`` after it with a note, ``limits`` materialized from ``planar``, ``actions.continuous`` defaulted to ``velocity_limits``, ``overrides`` applied, and the planner limits clamped to ``limits`` on every axis, a clamp noted unless an override of ``limits`` caused it."""
     for path in overrides:
         head, _, rest = path.partition('.')
         section = rest.partition('.')[0]
@@ -433,6 +463,11 @@ def normalize_mobile(data: dict[str, typing.Any], overrides: typing.Mapping[str,
         if planner not in out and isinstance(declared, dict) and isinstance(declared.get(section), dict):
             out[planner] = copy.deepcopy(declared[section])
     actions = out.get('actions')
+    continuous = actions.get('continuous') if isinstance(actions, dict) else None
+    if 'velocity_limits' not in out and isinstance(continuous, dict) and {'linear', 'angular'} <= set(continuous):
+        out['velocity_limits'] = copy.deepcopy(continuous)
+        if notes is not None:
+            notes.append("no velocity_limits, the controllers plan at actions.continuous")
     if isinstance(actions, dict) and 'continuous' not in actions and isinstance(out.get('velocity_limits'), dict):
         envelope = {axis: Range.from_value(value, f'velocity_limits.{axis}') for axis, value in out['velocity_limits'].items()}
         out['actions'] = {**actions, 'continuous': {axis: {'min': bound.min, 'max': bound.max} for axis, bound in envelope.items()}}
@@ -532,9 +567,27 @@ class MobileSpec(CapConfig):
         return [[float(c) for c in pt] for pt in v]
 
     @property
-    def footprint_padding(self) -> float | None:
+    def footprint_padding(self) -> FootprintPadding | None:
         v = self.raw.get('footprint_padding')
-        return None if v is None else float(v)
+        return None if v is None else FootprintPadding.parse(v)
+
+    @property
+    def nav2_footprint(self) -> tuple[list[list[float]] | None, float | None]:
+        """Footprint and padding as nav2 takes them: the footprint and a uniform padding, or the footprint padded per side and 0."""
+        footprint, padding = self.footprint, self.footprint_padding
+        if padding is None:
+            return footprint, None
+        if padding.uniform is not None:
+            return footprint, padding.uniform
+        if not footprint:
+            raise ValueError(f"{self.path}: footprint_padding: front, back and side need a footprint polygon, this robot has none, give one number instead")
+        return padding.pad(footprint), 0.0
+
+    @property
+    def padded_radius(self) -> float | None:
+        """Outer radius of the padded footprint about the base origin, None without a footprint."""
+        footprint, padding = self.nav2_footprint
+        return max(math.hypot(x, y) for x, y in footprint) + (padding or 0.0) if footprint else None
 
     @property
     def inflation_radius(self) -> float | None:
@@ -542,8 +595,8 @@ class MobileSpec(CapConfig):
         v = self.raw.get('inflation_radius')
         if v is not None:
             return float(v)
-        footprint = self.footprint
-        outer = [max(math.hypot(x, y) for x, y in footprint) + (self.footprint_padding or 0.0)] if footprint else []
+        padded = self.padded_radius
+        outer = [padded] if padded is not None else []
         if self.radius is not None:
             outer.append(self.radius)
         return max(outer) + INFLATION_MARGIN if outer else None
@@ -957,6 +1010,7 @@ class BodySpec(CapConfig):
     """Robot-wide facts: base frame and control topics from ``model_params.yaml``, mass, collision outline and height from the rendered URDF."""
 
     urdf: Callable[[], str] | None = None
+    standing: typing.Mapping[str, float] | None = None
 
     @property
     def base_frame(self) -> str:
@@ -981,12 +1035,13 @@ class BodySpec(CapConfig):
 
     @property
     def outline(self) -> list[tuple[float, float]] | None:
-        """Convex ground outline of the base's collision geometry in the base frame."""
+        """Convex ground outline of the base's collision geometry in the base frame, of every link's at the ``standing`` joint positions of a walking policy."""
         if self.urdf is None:
             return None
         from arena_robots import urdf_facts
 
-        return urdf_facts.collision_outline(self.urdf(), self.base_frame)
+        outline = urdf_facts.body_outline(self.urdf(), self.base_frame, None if self.standing is None else frozenset(self.standing.items()))
+        return None if outline is None else list(outline)
 
     @property
     def height(self) -> float | None:
@@ -1183,7 +1238,8 @@ def _mobile_sanity(mobile: MobileSpec) -> list[str]:
         accelerations += [(f'acceleration_limits.{axis}', v) for axis, v in (('linear', acceleration.linear), ('angular', acceleration.angular), ('lateral', acceleration.lateral)) if v is not None]
     if limits is not None:
         accelerations += [(f'limits.acceleration.{axis}', v) for axis, v in limits.acceleration.items()]
-    issues += [f'{name} is {v}, not positive' for name, v in accelerations if not v > 0]
+    if mobile.drive:
+        issues += [f'{name} is {v}, not positive' for name, v in accelerations if not v > 0]
     radius = mobile.radius
     if radius is not None and not radius > 0:
         issues.append(f'radius is {radius}, not positive')
@@ -1326,6 +1382,13 @@ class RobotCaps:
         assert self.view is not None
         return served_urdf.canonical(self.view, self.parts, self.frames or None, policy=self.policy)
 
+    def _shape_urdf(self) -> str:
+        """The instance's canonical URDF with its wheels at their full collision width."""
+        from arena_robots import served_urdf
+
+        assert self.view is not None
+        return served_urdf.canonical(self.view, self.parts, self.frames or None, policy=self.policy, contact=False)
+
     def mass_split(self) -> dict[str, float]:
         """The instance's URDF mass in kg as ``base``, ``components`` and ``payload``, with their ``total``."""
         from arena_robots import served_urdf
@@ -1419,13 +1482,7 @@ class RobotCaps:
         key = 'derived:mobile'
         if key not in self._cached:
             out: dict[str, typing.Any] = {}
-            spec = self.policy_spec
-            if spec is not None:
-                from arena_robots import urdf_facts
-
-                outline = urdf_facts.collision_outline(self.rendered_urdf(), self.body.base_frame, positions=spec.initial_positions)
-            else:
-                outline = self.body.outline if self.view is not None else None
+            outline = self.body.outline if self.view is not None else None
             if outline:
                 footprint = [[round(x, 4), round(y, 4)] for x, y in outline]
                 out['footprint'] = footprint
@@ -1640,7 +1697,8 @@ class RobotCaps:
         from arena_robots import urdf_facts
 
         has_urdf = self.view is not None and urdf_facts.source(self.view).is_file()
-        return BodySpec(path=self._fact_file('body'), raw=data, urdf=self.rendered_urdf if has_urdf else None)
+        policy = self.policy_spec
+        return BodySpec(path=self._fact_file('body'), raw=data, urdf=self._shape_urdf if has_urdf else None, standing=None if policy is None else policy.initial_positions)
 
     @property
     def power(self) -> PowerSpec | None:
