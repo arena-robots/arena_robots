@@ -318,6 +318,7 @@ def _behavior_output(goto_rig, stamp):
     msg = TwistStamped()
     msg.header.stamp = Time.from_float(stamp).to_msg()
     pub.publish(msg)
+    goto_rig.deliver(pub)
     return pub
 
 

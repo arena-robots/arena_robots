@@ -229,7 +229,15 @@ class Peer:
             self._goals.pop(robot, None)
         self._publish_tasks()
 
+    def _watched(self, action: str) -> None:
+        """Wait until a job watches the feedback of `action` beside this node's own action client."""
+        deadline = time.monotonic() + 10.0
+        while self.node.count_subscribers(f"{action}/_action/feedback") < 2:
+            assert time.monotonic() < deadline, f"no job subscribed to the feedback of {action} within 10 s"
+            time.sleep(0.01)
+
     def _goto(self, handle: object) -> GotoPose.Result:
+        self._watched(f"{JACKAL}/goto_pose")
         target = handle.request.target
         remaining = target.pose.position.x
         result = GotoPose.Result()
@@ -251,6 +259,7 @@ class Peer:
         return result
 
     def _reach(self, handle: object) -> ReachPose.Result:
+        self._watched(f"{KAIROS}/reach_pose")
         for step in range(3):
             handle.publish_feedback(ReachPose.Feedback(state="EXECUTING", progress=(step + 1) / 3))
             time.sleep(0.05)
