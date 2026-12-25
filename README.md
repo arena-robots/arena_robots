@@ -4,6 +4,19 @@ Per-robot configuration, URDFs, and meshes for Arena, plus the launch-side of
 navigation adapters. Everything robot-related that simulators and task-generator
 consume lives here.
 
+## Data flow
+
+<a href="https://raw.githubusercontent.com/arena-robots/arena_robots/charts/flow-light.svg">
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/arena-robots/arena_robots/charts/flow-phone-dark.svg">
+<source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/arena-robots/arena_robots/charts/flow-phone-light.svg">
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/arena-robots/arena_robots/charts/flow-dark.svg">
+<img src="https://raw.githubusercontent.com/arena-robots/arena_robots/charts/flow-light.svg" width="100%" alt="Data flow of arena_robots: robot files, capabilities per robot, simulators, controllers, navigation, learning">
+</picture>
+</a>
+
+CI draws the chart from the robot files on every push to `jazzy`, `python3 media/flow.py` draws it locally.
+
 ## Guides
 
 - [Importing a robot](arena_robots/IMPORTING.md): from a public URDF to a
