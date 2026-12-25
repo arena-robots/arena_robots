@@ -312,7 +312,7 @@
   </ros2_control>
   <!-- source en.wikipedia.org/wiki/List_of_moments_of_inertia-->
   <joint name="front_laser_base_joint" type="fixed">
-    <origin rpy="3.14 0.0 0.79" xyz="0.338 0.288 0.223"/>
+    <origin rpy="3.14 0.0 0.79" xyz="0.327 0.277 0.3175"/>
     <parent link="base_footprint"/>
     <child link="front_laser_base_link"/>
   </joint>
@@ -370,7 +370,7 @@
     </sensor>
   </gazebo>
   <joint name="rear_laser_base_joint" type="fixed">
-    <origin rpy="3.14 0.0 3.93" xyz="-0.338 -0.288 0.223"/>
+    <origin rpy="3.14 0.0 3.93" xyz="-0.327 -0.277 0.3175"/>
     <parent link="base_footprint"/>
     <child link="rear_laser_base_link"/>
   </joint>
