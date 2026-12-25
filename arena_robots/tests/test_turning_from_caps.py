@@ -41,7 +41,7 @@ def test_mppi_and_smac_hybrid_follow_the_caps_drive_kind(robot: str, motion_mode
     mobile_yaml.write_text(yaml.safe_dump(RobotIdentifier(robot).resolve_sync().effective_caps({}).mobile.raw))
     mppi = _mppi(mobile_yaml)
     assert mppi["motion_model"] == motion_model
-    assert mppi["AckermannConstraints"]["min_turning_r"] == pytest.approx(mppi_radius, abs=1e-4)
+    assert mppi["Ackermann"]["min_turning_r"] == pytest.approx(mppi_radius, abs=1e-4)
     assert _smac_hybrid(mobile_yaml)["minimum_turning_radius"] == pytest.approx(smac_radius, abs=1e-4)
 
 
@@ -49,5 +49,5 @@ def test_explicit_zero_turning_radius_keeps_the_config_defaults(tmp_path: Path) 
     mobile_yaml = tmp_path / "mobile.yaml"
     mobile_yaml.write_text("is_holonomic: false\nmin_turning_radius: 0.0\n")
     assert _mppi(mobile_yaml)["motion_model"] == "DiffDrive"
-    assert _mppi(mobile_yaml)["AckermannConstraints"]["min_turning_r"] == 0.2
+    assert _mppi(mobile_yaml)["Ackermann"]["min_turning_r"] == 0.2
     assert _smac_hybrid(mobile_yaml)["minimum_turning_radius"] == 0.4

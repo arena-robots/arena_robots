@@ -24,7 +24,8 @@ def _mppi(tmp_path: Path, linear: list[float], lateral: list[float] | None = Non
     params.write_text(yaml.safe_dump(nav2))
     derived = Nav2KinematicsDerivedYAML(str(mobile), str(params)).perform(launch.LaunchContext())
     preset = yaml.safe_load((NAV2 / "controllers" / "mppi" / "controller_config.yaml").read_text())
-    return YAMLReplacer(yaml.safe_load(Path(derived).read_text())).replace(preset)["controller_plugins_dict"]["FollowPath"]
+    plugins = YAMLReplacer(yaml.safe_load(Path(derived).read_text())).replace(preset)["controller_plugins_dict"]
+    return plugins["FollowPath"] | {"path": plugins["PathHandler"]["prune_distance"]}
 
 
 @pytest.mark.parametrize("speed", [0.31, 0.5, 1.0, 1.3, 2.0, 2.5])
@@ -32,7 +33,7 @@ def test_the_path_holds_the_top_speed_over_the_whole_horizon_inside_the_costmap(
     mppi = _mppi(tmp_path, [-speed, speed])
     covered = speed * mppi["time_steps"] * mppi["model_dt"]
     assert mppi["model_dt"] == pytest.approx(PERIOD)
-    assert mppi["prune_distance"] >= covered - 1e-9
+    assert mppi["path"] >= covered - 1e-9
     assert covered < SHIPPED["local_costmap"]["local_costmap"]["ros__parameters"]["width"] / 2.0
 
 
@@ -45,13 +46,13 @@ def test_the_control_cost_does_not_outweigh_the_path_pull_below_top_speed(speed:
 
 def test_a_slow_base_keeps_the_full_horizon_and_the_preset_sampling(tmp_path: Path) -> None:
     mppi = _mppi(tmp_path, [-0.2, 0.2])
-    assert (mppi["time_steps"], mppi["prune_distance"], mppi["vx_std"]) == (56, 1.7, 0.2)
+    assert (mppi["time_steps"], mppi["path"], mppi["vx_std"]) == (56, 1.7, 0.2)
 
 
 def test_a_smaller_costmap_shortens_the_horizon(tmp_path: Path) -> None:
     mppi = _mppi(tmp_path, [-1.0, 1.0], costmap_width=6.0)
     assert mppi["time_steps"] == 25
-    assert mppi["prune_distance"] == pytest.approx(2.5)
+    assert mppi["path"] == pytest.approx(2.5)
 
 
 def test_the_faster_lateral_axis_sets_the_horizon(tmp_path: Path) -> None:

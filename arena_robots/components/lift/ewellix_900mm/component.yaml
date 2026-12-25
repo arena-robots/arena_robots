@@ -16,8 +16,9 @@ ros2_control:
 
 control:
   controller: "${mount}_controller"
-  type: position_controllers/JointGroupPositionController
+  type: forward_command_controller/ForwardCommandController
   ros__parameters:
+    interface_name: position
     joints:
       - "${prefix}${mount}_ewellix_lift_top_joint"
 

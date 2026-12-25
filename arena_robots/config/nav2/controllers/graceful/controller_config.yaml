@@ -3,7 +3,6 @@ controller_plugins:
 controller_plugins_dict:
   FollowPath:
     plugin: "nav2_graceful_controller::GracefulController"
-    transform_tolerance: 0.1
     min_lookahead: 0.25
     max_lookahead: 1.0
     initial_rotation: true

@@ -8,7 +8,7 @@ import rclpy.time
 import tf2_ros
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from arena_robots_msgs.action import GotoPose
-from geometry_msgs.msg import PoseStamped, Quaternion, TwistStamped
+from geometry_msgs.msg import Point, PoseStamped, Quaternion, TwistStamped
 from nav2_msgs.action import BackUp, DriveOnHeading, NavigateToPose
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import GetParameters, SetParameters
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from rclpy.action import CancelResponse
     from rclpy.action.server import ServerGoalHandle
     from rclpy.client import Client
+    from rclpy.type_support import FeedbackMessage
     from tf2_ros import Buffer
 
     from arena_robots.bringup.mobile.nav2 import Nav2Bringup
@@ -129,7 +130,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             assert executor is not None
             self._gating = True
             self._acquiring = True
-            executor.create_task(self._gate())
+            executor.create_task(self._gate)
         elif not self._acquiring:
             self._beat.pulse(self._stamp)
 
@@ -142,7 +143,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
         executor = self._node.executor
         if self._gating and executor is not None:
             self._gating = False
-            executor.create_task(self._beat.release())
+            executor.create_task(self._beat.release)
 
     async def _controller_period(self) -> float:
         """One controller tick in sim seconds, read once from controller_server."""
@@ -219,18 +220,17 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
     async def _drive_straight(self, goal_handle: ServerGoalHandle, along: float, result: GotoPose.Result) -> GotoPose.Result | None:
         """Drive `along` meters with the backup or drive_on_heading behavior, None when the behavior is unavailable or rejects the goal."""
         distance = abs(along)
-        client, behavior_goal = (self._backup_client, BackUp.Goal()) if along < 0.0 else (self._drive_client, DriveOnHeading.Goal())
+        client = self._backup_client if along < 0.0 else self._drive_client
         for _ in range(int(_BEHAVIOR_WAIT_S / 0.1)):
             if client.server_is_ready():
                 break
             await _executor_sleep(self._node, 0.1, wall=True)
         else:
             return None
-        behavior_goal.target.x = distance
-        behavior_goal.speed = _STRAIGHT_SPEED
-        behavior_goal.time_allowance = Duration(seconds=distance / _STRAIGHT_SPEED * _STRAIGHT_ALLOWANCE_FACTOR + _STRAIGHT_ALLOWANCE_EXTRA_S).to_msg()
+        target = Point(x=distance)
+        allowance = Duration(seconds=distance / _STRAIGHT_SPEED * _STRAIGHT_ALLOWANCE_FACTOR + _STRAIGHT_ALLOWANCE_EXTRA_S).to_msg()
 
-        def _on_feedback(fb_msg: BackUp.Impl.FeedbackMessage | DriveOnHeading.Impl.FeedbackMessage) -> None:
+        def _on_feedback(fb_msg: FeedbackMessage[BackUp.Feedback] | FeedbackMessage[DriveOnHeading.Feedback]) -> None:
             remaining = max(distance - fb_msg.feedback.distance_traveled, 0.0)
             arena_fb = GotoPose.Feedback()
             arena_fb.distance_remaining = remaining
@@ -248,7 +248,10 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             return result
 
         await self._await_preempted(goal_handle)
-        behavior_handle = await client.send_goal_async(behavior_goal, feedback_callback=_on_feedback)
+        if along < 0.0:
+            behavior_handle = await self._backup_client.send_goal_async(BackUp.Goal(target=target, speed=_STRAIGHT_SPEED, time_allowance=allowance), feedback_callback=_on_feedback)
+        else:
+            behavior_handle = await self._drive_client.send_goal_async(DriveOnHeading.Goal(target=target, speed=_STRAIGHT_SPEED, time_allowance=allowance), feedback_callback=_on_feedback)
         if behavior_handle is None or not behavior_handle.accepted:
             return None
 
@@ -256,7 +259,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
         with self._nav2_goals.tracking(goal_handle, behavior_handle):
             wrapped = await behavior_handle.get_result_async()
 
-        arena_status, arena_reason = _translate_nav2_status(wrapped.status)
+        arena_status, arena_reason = _translate_nav2_status(wrapped.status if wrapped is not None else GoalStatus.STATUS_ABORTED)
         if not goal_handle.is_active:
             result.status = GotoPose.Result.STATUS_CANCELED
             result.reason = "goal preempted by new submit_task"
@@ -342,7 +345,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             await _await_within(self._node, native_handle.get_result_async(), _NAV2_PREEMPT_TIMEOUT_SEC)
 
     async def _dispatch(self, goal_handle: ServerGoalHandle, nav2_goal: NavigateToPose.Goal, result: GotoPose.Result, *, precise: bool = False) -> GotoPose.Result:
-        def _on_nav2_feedback(fb_msg: NavigateToPose.Impl.FeedbackMessage) -> None:
+        def _on_nav2_feedback(fb_msg: FeedbackMessage[NavigateToPose.Feedback]) -> None:
             fb = fb_msg.feedback
             arena_fb = GotoPose.Feedback()
             arena_fb.current_pose = fb.current_pose
@@ -375,7 +378,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             with self._nav2_goals.tracking(goal_handle, nav2_goal_handle):
                 wrapped = await nav2_goal_handle.get_result_async()
 
-            arena_status, arena_reason = _translate_nav2_status(wrapped.status)
+            arena_status, arena_reason = _translate_nav2_status(wrapped.status if wrapped is not None else GoalStatus.STATUS_ABORTED)
             if not goal_handle.is_active:
                 result.status = GotoPose.Result.STATUS_CANCELED
                 result.reason = "goal preempted by new submit_task"

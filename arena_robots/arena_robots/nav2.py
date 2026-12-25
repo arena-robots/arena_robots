@@ -41,10 +41,11 @@ MPPI_VX_STD = 0.2  # m/s
 COSTMAP_EDGE_MARGIN = 0.5  # m
 DWB_SIM_TIME = 1.2  # s
 DWB_FORWARD_POINT_DISTANCE = 0.1  # m
-DWB_MIN_FORWARD_PRUNE_DISTANCE = 2.0  # m
+DWB_MIN_PRUNE_DISTANCE = 2.0  # m
 SHIM_PLAN_AGE = 1.0  # s
 SHIM_MIN_SAMPLING_DISTANCE = 0.5  # m
 PURSUIT_MIN_LOOKAHEAD = 0.6  # m
+PURSUIT_MIN_PRUNE_DISTANCE = 2.0  # m
 PURSUIT_LOOKAHEAD_TIME = 1.2  # s
 PURSUIT_MIN_SLOWDOWN_RADIUS = 0.9  # m
 PURSUIT_SLOWDOWN_RADIUS_TIME = 1.8  # s
@@ -370,7 +371,7 @@ def _top_speed(mobile: MobileSpec) -> float:
 
 def dwb_speed_params(mobile: MobileSpec) -> dict[str, typing.Any]:
     """Path length DWB scores against, long enough for a rollout at the base's top speed."""
-    return {'dwb_forward_prune_distance': max(DWB_MIN_FORWARD_PRUNE_DISTANCE, _top_speed(mobile) * DWB_SIM_TIME + DWB_FORWARD_POINT_DISTANCE)}
+    return {'dwb_prune_distance': max(DWB_MIN_PRUNE_DISTANCE, _top_speed(mobile) * DWB_SIM_TIME + DWB_FORWARD_POINT_DISTANCE)}
 
 
 def shim_speed_params(mobile: MobileSpec) -> dict[str, typing.Any]:
@@ -379,11 +380,13 @@ def shim_speed_params(mobile: MobileSpec) -> dict[str, typing.Any]:
 
 
 def pursuit_speed_params(mobile: MobileSpec) -> dict[str, typing.Any]:
-    """Lookahead of pure pursuit and the curve radius below which it slows down, both growing with the speed of the base."""
+    """Lookahead of pure pursuit, the path length that holds it and the curve radius below which it slows down, all growing with the speed of the base."""
     speed = _top_speed(mobile)
+    lookahead = max(PURSUIT_MIN_LOOKAHEAD, speed * PURSUIT_LOOKAHEAD_TIME)
     return {
         'pursuit_min_lookahead': PURSUIT_MIN_LOOKAHEAD,
-        'pursuit_max_lookahead': max(PURSUIT_MIN_LOOKAHEAD, speed * PURSUIT_LOOKAHEAD_TIME),
+        'pursuit_max_lookahead': lookahead,
+        'pursuit_prune_distance': max(PURSUIT_MIN_PRUNE_DISTANCE, lookahead),
         'pursuit_lookahead_time': PURSUIT_LOOKAHEAD_TIME,
         'pursuit_slowdown_radius': max(PURSUIT_MIN_SLOWDOWN_RADIUS, speed * PURSUIT_SLOWDOWN_RADIUS_TIME),
     }

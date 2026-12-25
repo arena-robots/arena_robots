@@ -3,13 +3,16 @@ controller_plugins:
 controller_plugins_dict:
   FollowPath:
       plugin: "nav2_rotation_shim_controller::RotationShimController"
-      primary_controller: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      desired_linear_vel: ${max_linear_vel}
-      min_lookahead_dist: ${pursuit_min_lookahead}
-      max_lookahead_dist: ${pursuit_max_lookahead}
-      lookahead_time: ${pursuit_lookahead_time}
-      use_velocity_scaled_lookahead_dist: true
-      regulated_linear_scaling_min_radius: ${pursuit_slowdown_radius}
+      primary_controller:
+        plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+        desired_linear_vel: ${max_linear_vel}
+        min_lookahead_dist: ${pursuit_min_lookahead}
+        max_lookahead_dist: ${pursuit_max_lookahead}
+        lookahead_time: ${pursuit_lookahead_time}
+        use_velocity_scaled_lookahead_dist: true
+        regulated_linear_scaling_min_radius: ${pursuit_slowdown_radius}
+        rotate_to_heading_angular_vel: ${max_angular_vel}
+        max_angular_accel: ${angular_acc:-3.2}
       angular_dist_threshold: 0.785
       forward_sampling_distance: ${shim_sampling_distance:-0.5}
       angular_disengage_threshold: 0.3925
@@ -17,3 +20,5 @@ controller_plugins_dict:
       max_angular_accel: ${angular_acc:-3.2}
       simulate_ahead_time: 1.0
       rotate_to_goal_heading: false
+  PathHandler:
+    prune_distance: ${pursuit_prune_distance:-2.0}

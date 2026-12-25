@@ -81,7 +81,7 @@ class PowerPublisher(Node):
         joint_total: list[float] = []
 
         for i in range(n_joints):
-            name = msg.name[i]  # pyright: ignore[reportIndexIssue]
+            name = msg.name[i]
             raw_effort = msg.effort[i] if i < len(msg.effort) else 0.0
             velocity = msg.velocity[i] if i < len(msg.velocity) else 0.0
 

@@ -57,7 +57,7 @@ class TestGripperComponentSpec:
             assert j["mimic"] is True
 
     def test_control_block_is_gripper_action_controller(self, spec: ComponentSpec) -> None:
-        assert spec.control["type"] == "position_controllers/GripperActionController"
+        assert spec.control["type"] == "parallel_gripper_action_controller/GripperActionController"
         assert spec.control["ros__parameters"]["joint"] == f"${{prefix}}${{mount}}_{KNUCKLE}"
 
     def test_caps_block_shape(self, spec: ComponentSpec) -> None:
@@ -109,7 +109,7 @@ class TestGripperChainsOntoArmTip:
         merged, extra = render_effective_control(resolved, {}, Catalog(root=COMPONENTS_ROOT), prefix="")
         assert {"top_controller", "top_tool_controller"} <= set(extra)
         assert merged["top_tool_controller"]["ros__parameters"]["joint"] == f"top_tool_{KNUCKLE}"
-        assert merged["controller_manager"]["ros__parameters"]["top_tool_controller"] == {"type": "position_controllers/GripperActionController"}
+        assert merged["controller_manager"]["ros__parameters"]["top_tool_controller"] == {"type": "parallel_gripper_action_controller/GripperActionController"}
 
     def test_gripper_caps_render_as_gripper_spec(self) -> None:
         from arena_robots.caps import RobotCaps

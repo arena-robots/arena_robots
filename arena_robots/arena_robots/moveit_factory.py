@@ -344,7 +344,7 @@ def build_moveit_params(robot_name: str, tf_prefix: str = "", request: InstanceR
     if not pkg:
         limits = {**_CARTESIAN_LIMITS, **(mv.get("cartesian_limits") or {})}
         builder = builder.robot_description_kinematics(str(_write_yaml({}))).planning_pipelines(pipelines=["ompl", _PILZ], default_planning_pipeline="ompl").pilz_cartesian_limits(str(_write_yaml({"cartesian_limits": limits})))
-    params = builder.to_moveit_configs().to_dict()  # pyright: ignore[reportArgumentType]
+    params = builder.to_moveit_configs().to_dict()
 
     if not pkg:
         params.setdefault("ompl", {}).setdefault(group, {})["longest_valid_segment_fraction"] = _SEGMENT_FRACTION

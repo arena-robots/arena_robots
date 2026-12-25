@@ -44,9 +44,9 @@ def action_type(tk: TaskKind) -> type:
 
         return PlayGesture
     if tk is TaskKind.GRASP:
-        from control_msgs.action import GripperCommand
+        from control_msgs.action import ParallelGripperCommand
 
-        return GripperCommand
+        return ParallelGripperCommand
     raise KeyError(tk)
 
 

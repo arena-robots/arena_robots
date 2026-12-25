@@ -19,6 +19,7 @@ from launch.actions import (GroupAction,
                             IncludeLaunchDescription, SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.some_substitutions_type import SomeSubstitutionsType
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 
 from launch_ros.actions import Node, PushRosNamespace
@@ -46,7 +47,7 @@ def generate_launch_description():
                   ('/tf_static', 'tf_static')]
 
     # Create our own temporary YAML files that include substitutions
-    param_substitutions = {
+    param_substitutions: dict[str, SomeSubstitutionsType] = {
         'use_sim_time': use_sim_time,
         'yaml_filename': map_yaml_file}
 

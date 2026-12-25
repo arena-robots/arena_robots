@@ -22,10 +22,8 @@ controller_plugins_dict:
     vy_samples: 5
     vtheta_samples: 20
     sim_time: 1.2
-    forward_prune_distance: ${dwb_forward_prune_distance:-2.0}
     linear_granularity: 0.05
     angular_granularity: 0.025
-    transform_tolerance: 0.2
     xy_goal_tolerance: 0.25
     trans_stopped_velocity: 0.25
     short_circuit_trajectory_evaluation: True
@@ -41,3 +39,5 @@ controller_plugins_dict:
     RotateToGoal.scale: 32.0
     RotateToGoal.slowing_factor: 5.0
     RotateToGoal.lookahead_time: -1.0
+  PathHandler:
+    prune_distance: ${dwb_prune_distance:-2.0}

@@ -8,7 +8,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 import yaml
 from pydantic import Field
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from arena_runtime_msgs.msg import SemanticSnapshot
     from arena_simulation_setup.shared.task import TaskPhase
     from geometry_msgs.msg import PoseStamped
+    from rclpy.type_support import FeedbackMessage, Msg
     from sensor_msgs.msg import LaserScan
 
     from arena_mcp.core import Job, JobHandle
@@ -900,7 +901,7 @@ def _phase_outcome(snapshot: SemanticSnapshot | None, robot: str, index: int) ->
     return "pending"
 
 
-async def _phase_job[FeedbackT](kind: str, title: str, env_id: int | None, entry: dict[str, Any], task_kind: TaskKind, phase: TaskPhase, convert: Callable[[FeedbackT], dict[str, Any]]) -> dict[str, Any]:
+async def _phase_job[FeedbackT: Msg](kind: str, title: str, env_id: int | None, entry: dict[str, Any], task_kind: TaskKind, phase: TaskPhase, convert: Callable[[FeedbackT], dict[str, Any]]) -> dict[str, Any]:
     """Submit one phase to the robot's episode task and follow it as a job until the episode judges it."""
     from arena_runtime_msgs.msg import EpisodeRecord, SemanticSnapshot
     from arena_runtime_msgs.srv import SubmitTask
@@ -917,7 +918,7 @@ async def _phase_job[FeedbackT](kind: str, title: str, env_id: int | None, entry
     episode = await current_episode(node)
     episodes = await episode_records(node)
     snapshots = await ROS.cache(SemanticSnapshot, f"{node}/state/semantics", qos=LATCHED)
-    feedback = await ROS.cache(cast("type[_FeedbackMessage[FeedbackT]]", action_type(task_kind).Impl.FeedbackMessage), f"{name}/_action/feedback", qos=RELIABLE)
+    feedback = await ROS.cache(cast("type[FeedbackMessage[FeedbackT]]", action_type(task_kind).Impl.FeedbackMessage), f"{name}/_action/feedback", qos=RELIABLE)
     stale = feedback.last
     request = SubmitTask.Request(robot=entry["name"], task_yaml=yaml.safe_dump(TaskRequest(phases=[phase]).serialize()))
     response = await ROS.call(SubmitTask, service, request, timeout=SUBMIT_TASK_TIMEOUT_S)
@@ -933,7 +934,7 @@ async def _phase_job[FeedbackT](kind: str, title: str, env_id: int | None, entry
                 raise ToolError(f"episode {episode.episode_id} ended before phase {index} finished", hint="phases live within one episode, episode_current shows the running one")
             outcome = _phase_outcome(cast("SemanticSnapshot | None", snapshots.last), entry["name"], index)
             last = feedback.last
-            progress = {"phase": index, "outcome": outcome, **(convert(cast("_FeedbackMessage[FeedbackT]", last).feedback) if last is not None and last is not stale else {})}
+            progress = {"phase": index, "outcome": outcome, **(convert(cast("FeedbackMessage[FeedbackT]", last).feedback) if last is not None and last is not stale else {})}
             job.progress(**progress)
             if outcome == "met":
                 job.log(f"phase {index} met")
@@ -948,10 +949,6 @@ async def _phase_job[FeedbackT](kind: str, title: str, env_id: int | None, entry
             raise ToolError(f"stopping {entry['name']} failed: {stopped.error_msg}", hint=f"the robot may still pursue phase {index}")
 
     return JOBS.start_task(kind, title, body, on_cancel=cancel).as_dict()
-
-
-class _FeedbackMessage[FeedbackT](Protocol):
-    feedback: FeedbackT
 
 
 def _goto_feedback(feedback: GotoPose.Feedback) -> dict[str, Any]:
@@ -1063,7 +1060,7 @@ def _actuator_spec(entry: dict[str, Any], cap: str, instance: str) -> tuple[str,
     return instance, instances[instance]
 
 
-async def _actuate[MsgT](entry: dict[str, Any], cap: str, msg_type: type[MsgT], topic: str, command: MsgT) -> MsgT:
+async def _actuate[MsgT: Msg](entry: dict[str, Any], cap: str, msg_type: type[MsgT], topic: str, command: MsgT) -> MsgT:
     """Publish a command and wait for the adapter's applied echo, the clamped value actually sent to the controller."""
     node = await ROS.node()
     bound = next((item["adapter"] for item in entry["caps"] if item["cap"] == cap), "none")

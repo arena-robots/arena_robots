@@ -43,6 +43,8 @@ no scans and publishes no TF, and the simulator keeps `map -> odom`. Nav2's life
 manager brings `slam_toolbox` up before the costmaps, and its absolute `/map` and
 `/map_metadata` are remapped into the robot's namespace.
 
+The lifecycle manager runs on wall time (`use_sim_time: false`) in both layouts, the servers on sim time.
+
 `composition` picks the processes of the nav2 servers. `true` (default) loads them and the lifecycle manager as
 components of one `nav2_container` per robot ([`src/nav2_container.cpp`](../../src/nav2_container.cpp)), each with
 its own executor thread. `false` (`robot.mobile.nav2.composition:=false`) runs each in its own process, under the

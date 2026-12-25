@@ -16,7 +16,7 @@ ros2_control:
 
 control:
   controller: "${mount}_controller"
-  type: position_controllers/GripperActionController
+  type: parallel_gripper_action_controller/GripperActionController
   ros__parameters:
     joint: "${prefix}${mount}_fr3_finger_joint1"
     action_monitor_rate: 20.0

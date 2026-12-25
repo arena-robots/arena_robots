@@ -203,6 +203,7 @@ class GoalToPlanBridge(TimeNode):
 
     def _send(self) -> None:
         self._stop_waiting()
+        assert self._goal is not None
         goal = ComputePathToPose.Goal()
         goal.goal = self._goal
         odometry = self._odometry.due(self._inputs_at)
@@ -266,7 +267,7 @@ class GoalToPlanBridge(TimeNode):
             self.get_logger().info(f"first plan: {len(wrapped.result.path.poses)} poses")
         if not self._gating and self.executor is not None:
             self._gating = True
-            self.executor.create_task(self._beat.acquire(self._period, exact=True))
+            self.executor.create_task(self._beat.acquire, self._period, exact=True)
         if not self._costmap_client.service_is_ready():
             self._finish()
             return

@@ -11,3 +11,5 @@ substitutions:
       lookahead_time: 1.5
       min_lookahead_dist: 0.3
       max_lookahead_dist: 3.0
+    PathHandler:
+      prune_distance: 3.0

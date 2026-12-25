@@ -77,8 +77,8 @@ class TestGrasp:
         assert cap_for_task_kind(TaskKind.GRASP) == "gripper"
 
     def test_grasp_runs_on_the_gripper_controller_action(self):
-        from control_msgs.action import GripperCommand
+        from control_msgs.action import ParallelGripperCommand
 
         from arena_robots.task_kinds import TaskKind, action_type
 
-        assert action_type(TaskKind.GRASP) is GripperCommand
+        assert action_type(TaskKind.GRASP) is ParallelGripperCommand

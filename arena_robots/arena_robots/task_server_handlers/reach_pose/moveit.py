@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from rclpy.action.client import ClientGoalHandle
     from rclpy.action.server import ServerGoalHandle
     from rclpy.client import Client
+    from rclpy.type_support import GetResultServiceResponse
     from tf2_ros import Buffer
 
     from arena_robots.bringup.arm.moveit import MoveItArmBringup
@@ -213,7 +214,7 @@ def _joint_goal(joints: dict[str, float]) -> Constraints:
         jc.tolerance_above = 0.01
         jc.tolerance_below = 0.01
         jc.weight = 1.0
-        constraints.joint_constraints.append(jc)  # pyright: ignore[reportAttributeAccessIssue]
+        constraints.joint_constraints.append(jc)
     return constraints
 
 
@@ -503,7 +504,7 @@ class ReachPoseHandlerMoveIt(TaskHandler[ReachPose.Goal, ReachPose.Feedback, Rea
             self._node.get_logger().warning(f"arm {mount!r} has no point to point path to its target ({reason}), planning it freely")
             mg_goal.request.pipeline_id = ""
             mg_goal.request.planner_id = ""
-        if status != ReachPose.Result.STATUS_SUCCEEDED:
+        if planned is None or status != ReachPose.Result.STATUS_SUCCEEDED:
             return self._finish(goal_handle, result, status, reason, arm, frame)
 
         execute = ExecuteTrajectory.Goal()
@@ -559,12 +560,12 @@ class ReachPoseHandlerMoveIt(TaskHandler[ReachPose.Goal, ReachPose.Feedback, Rea
             self._node.get_logger().warning(f"arm {mount!r} stopped {settle.worst[0]:.3f} rad off its trajectory end at joint {settle.worst[1]!r}")
 
     @staticmethod
-    def _outcome(wrapped: MoveGroup.Impl.GetResultService.Response | ExecuteTrajectory.Impl.GetResultService.Response) -> tuple[int, str]:
+    def _outcome(wrapped: GetResultServiceResponse[MoveGroup.Result] | GetResultServiceResponse[ExecuteTrajectory.Result] | None) -> tuple[int, str]:
         """The arena status and reason of a MoveIt action result."""
+        if wrapped is None:
+            return ReachPose.Result.STATUS_ABORTED, "MoveIt MotionPlanRequest aborted"
         if wrapped.status == GoalStatus.STATUS_CANCELED:
             return ReachPose.Result.STATUS_CANCELED, "goal canceled by client"
-        if wrapped.result is None:
-            return ReachPose.Result.STATUS_ABORTED, "MoveIt MotionPlanRequest aborted"
         return _translate_moveit_status(wrapped.result.error_code.val)
 
     def _finish(self, goal_handle: ServerGoalHandle, result: ReachPose.Result, status: int, reason: str, arm: ArmSpec, frame: str) -> ReachPose.Result:
@@ -605,10 +606,10 @@ class ReachPoseHandlerMoveIt(TaskHandler[ReachPose.Goal, ReachPose.Feedback, Rea
             prim = SolidPrimitive()
             prim.type = SolidPrimitive.SPHERE
             prim.dimensions = [max(float(pos_tol), 0.001)]
-            pc.constraint_region.primitives.append(prim)  # pyright: ignore[reportAttributeAccessIssue]
-            pc.constraint_region.primitive_poses.append(arena_goal.target.pose)  # pyright: ignore[reportAttributeAccessIssue]
+            pc.constraint_region.primitives.append(prim)
+            pc.constraint_region.primitive_poses.append(arena_goal.target.pose)
             pc.weight = 1.0
-            constraints.position_constraints.append(pc)  # pyright: ignore[reportAttributeAccessIssue]
+            constraints.position_constraints.append(pc)
 
             oc = OrientationConstraint()
             oc.header = arena_goal.target.header
@@ -618,12 +619,12 @@ class ReachPoseHandlerMoveIt(TaskHandler[ReachPose.Goal, ReachPose.Feedback, Rea
             oc.absolute_y_axis_tolerance = float(ori_tol)
             oc.absolute_z_axis_tolerance = float(ori_tol)
             oc.weight = 1.0
-            constraints.orientation_constraints.append(oc)  # pyright: ignore[reportAttributeAccessIssue]
+            constraints.orientation_constraints.append(oc)
 
         mg_goal = MoveGroup.Goal()
         mg_goal.request = MotionPlanRequest()
         mg_goal.request.group_name = arm.planning_group or arm.name
-        mg_goal.request.goal_constraints.append(constraints)  # pyright: ignore[reportAttributeAccessIssue]
+        mg_goal.request.goal_constraints.append(constraints)
         mg_goal.request.allowed_planning_time = float(arena_goal.planning_time or _DEFAULT_PLANNING_TIME)
         mg_goal.request.num_planning_attempts = 5
         speed = float(arena_goal.speed or 1.0)

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from arena_rclpy_mixins.Time import TimeNode
     from rclpy.action import CancelResponse
     from rclpy.action.server import ServerGoalHandle
+    from rclpy.type_support import FeedbackMessage
     from tf2_ros import Buffer
 
     from arena_robots.bringup.mobile.meshnav import MeshNavBringup
@@ -89,7 +90,7 @@ class GotoPoseHandlerMeshNav(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoP
             await self._beat.release()
 
     async def _dispatch(self, goal_handle: ServerGoalHandle, native_goal: MoveBase.Goal, result: GotoPose.Result) -> GotoPose.Result:
-        def _on_feedback(fb_msg: MoveBase.Impl.FeedbackMessage) -> None:
+        def _on_feedback(fb_msg: FeedbackMessage[MoveBase.Feedback]) -> None:
             fb = fb_msg.feedback
             arena_fb = GotoPose.Feedback()
             arena_fb.current_pose = fb.current_pose
@@ -116,8 +117,11 @@ class GotoPoseHandlerMeshNav(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoP
             with self._native_goals.tracking(goal_handle, native_handle):
                 wrapped = await native_handle.get_result_async()
 
-            status, reason = _translate_outcome(wrapped.status, wrapped.result)
-            result.final_pose = wrapped.result.final_pose
+            if wrapped is None:
+                status, reason = GotoPose.Result.STATUS_ABORTED, "MeshNav: no result"
+            else:
+                status, reason = _translate_outcome(wrapped.status, wrapped.result)
+                result.final_pose = wrapped.result.final_pose
             if not goal_handle.is_active:
                 result.status = GotoPose.Result.STATUS_CANCELED
                 result.reason = "goal preempted by new submit_task"

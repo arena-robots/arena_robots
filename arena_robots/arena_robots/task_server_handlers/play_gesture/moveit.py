@@ -53,12 +53,12 @@ def _build_movegroup_goal(arm: ArmSpec, joints: dict[str, float]) -> MoveGroup.G
         jc.tolerance_above = 0.01
         jc.tolerance_below = 0.01
         jc.weight = 1.0
-        constraints.joint_constraints.append(jc)  # pyright: ignore[reportAttributeAccessIssue]
+        constraints.joint_constraints.append(jc)
 
     mg = MoveGroup.Goal()
     mg.request = MotionPlanRequest()
     mg.request.group_name = arm.planning_group or arm.name
-    mg.request.goal_constraints.append(constraints)  # pyright: ignore[reportAttributeAccessIssue]
+    mg.request.goal_constraints.append(constraints)
     mg.request.allowed_planning_time = 5.0
     mg.request.num_planning_attempts = 5
     mg.request.max_velocity_scaling_factor = 1.0
@@ -101,7 +101,7 @@ def _build_trajectory(gesture: GestureSpec, arm: ArmSpec) -> JointTrajectory:
             sec=sec,
             nanosec=int((t_total - sec) * 1e9),
         )
-        traj.points.append(pt)  # pyright: ignore[reportAttributeAccessIssue]
+        traj.points.append(pt)
 
     return traj
 
@@ -206,13 +206,13 @@ class PlayGestureHandlerMoveIt(TaskHandler[PlayGesture.Goal, PlayGesture.Feedbac
             result.status = PlayGesture.Result.STATUS_CANCELED
             result.reason = "goal canceled by client"
             return result
-        if mg_wrapped.status == GoalStatus.STATUS_CANCELED:
+        if mg_wrapped is not None and mg_wrapped.status == GoalStatus.STATUS_CANCELED:
             goal_handle.canceled()
             result.status = PlayGesture.Result.STATUS_CANCELED
             result.reason = "goal canceled by client"
             return result
-        if mg_wrapped.result is None or mg_wrapped.result.error_code.val != MoveItErrorCodes.SUCCESS:
-            code = mg_wrapped.result.error_code.val if mg_wrapped.result is not None else -1
+        if mg_wrapped is None or mg_wrapped.result.error_code.val != MoveItErrorCodes.SUCCESS:
+            code = mg_wrapped.result.error_code.val if mg_wrapped is not None else -1
             goal_handle.abort()
             result.status = PlayGesture.Result.STATUS_ABORTED
             result.reason = f"transition to first keyframe failed: {_translate_moveit_status(code)}"
@@ -257,13 +257,13 @@ class PlayGestureHandlerMoveIt(TaskHandler[PlayGesture.Goal, PlayGesture.Feedbac
             result.status = PlayGesture.Result.STATUS_CANCELED
             result.reason = "goal canceled by client"
             return result
-        if fjt_wrapped.status == GoalStatus.STATUS_CANCELED:
+        if fjt_wrapped is not None and fjt_wrapped.status == GoalStatus.STATUS_CANCELED:
             goal_handle.canceled()
             result.status = PlayGesture.Result.STATUS_CANCELED
             result.reason = "goal canceled by client"
             return result
 
-        if fjt_wrapped.result is not None:
+        if fjt_wrapped is not None:
             arena_status, arena_reason = _translate_fjt_status(fjt_wrapped.result.error_code)
         else:
             arena_status = PlayGesture.Result.STATUS_ABORTED

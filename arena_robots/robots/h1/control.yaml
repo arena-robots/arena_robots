@@ -7,11 +7,12 @@ controller_manager:
       type: joint_state_broadcaster/JointStateBroadcaster
 
     upper_body_controller:
-      type: position_controllers/JointGroupPositionController
+      type: forward_command_controller/ForwardCommandController
 
 upper_body_controller:
   ros__parameters:
     use_sim_time: true
+    interface_name: position
     joints:
       - torso_joint
       - left_shoulder_pitch_joint

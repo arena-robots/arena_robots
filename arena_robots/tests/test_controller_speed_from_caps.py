@@ -18,17 +18,30 @@ TOP_SPEED = {
     "hateb": ("robot.max_vel_x",),
     "mppi": ("vx_max",),
     "regulated_pure_pursuit": ("desired_linear_vel",),
-    "rotation_shim": ("desired_linear_vel",),
+    "rotation_shim": ("primary_controller.desired_linear_vel",),
 }
 
 
-def _follow_path(tmp_path: Path, controller: str, mobile: dict) -> dict:
+def _plugins(tmp_path: Path, controller: str, mobile: dict) -> dict:
     path = tmp_path / "mobile.yaml"
     path.write_text(yaml.safe_dump(mobile))
     derived = Nav2KinematicsDerivedYAML(str(path), str(NAV2 / "nav2.yaml")).perform(launch.LaunchContext())
     variables = {"namespace": "/env_0/robot", "footprint": "[]", "robot_footprint": "[]", **yaml.safe_load(Path(derived).read_text())}
     preset = yaml.safe_load((NAV2 / "controllers" / controller / "controller_config.yaml").read_text())
-    return YAMLReplacer(variables).replace(preset)["controller_plugins_dict"]["FollowPath"]
+    return YAMLReplacer(variables).replace(preset)["controller_plugins_dict"]
+
+
+def _follow_path(tmp_path: Path, controller: str, mobile: dict) -> dict:
+    return _plugins(tmp_path, controller, mobile)["FollowPath"]
+
+
+def _path_length(tmp_path: Path, controller: str, speed: float) -> float:
+    return _plugins(tmp_path, controller, {"velocity_limits": {"linear": [-speed, speed], "angular": [-2.0, 2.0]}})["PathHandler"]["prune_distance"]
+
+
+def _pursuit(tmp_path: Path, controller: str, mobile: dict) -> dict:
+    plugin = _follow_path(tmp_path, controller, mobile)
+    return plugin["primary_controller"] if controller == "rotation_shim" else plugin
 
 
 def _value(plugin: dict, dotted: str) -> float:
@@ -47,12 +60,11 @@ def test_every_classical_controller_plans_at_the_top_speed_of_the_caps(controlle
 @pytest.mark.parametrize("speed", [0.31, 1.7, 2.5])
 def test_the_dwb_path_covers_a_rollout_at_the_top_speed(speed: float, tmp_path: Path) -> None:
     plugin = _follow_path(tmp_path, "dwb", {"velocity_limits": {"linear": [-speed, speed], "angular": [-2.0, 2.0]}})
-    assert plugin["forward_prune_distance"] >= speed * plugin["sim_time"] + plugin["GoalAlign.forward_point_distance"]
+    assert _path_length(tmp_path, "dwb", speed) >= speed * plugin["sim_time"] + plugin["GoalAlign.forward_point_distance"]
 
 
 def test_a_slow_base_keeps_the_dwb_path_of_the_preset(tmp_path: Path) -> None:
-    plugin = _follow_path(tmp_path, "dwb", {"velocity_limits": {"linear": [-0.31, 0.31], "angular": [-2.0, 2.0]}})
-    assert plugin["forward_prune_distance"] == 2.0
+    assert _path_length(tmp_path, "dwb", 0.31) == 2.0
 
 
 @pytest.mark.parametrize(("speed", "distance"), [(0.31, 0.5), (2.0, 2.0)])
@@ -64,18 +76,20 @@ def test_the_shim_heading_point_moves_out_with_the_top_speed(speed: float, dista
 @pytest.mark.parametrize("controller", ["regulated_pure_pursuit", "rotation_shim"])
 @pytest.mark.parametrize(("speed", "lookahead", "radius"), [(0.31, 0.6, 0.9), (0.5, 0.6, 0.9), (2.0, 2.4, 3.6)])
 def test_pursuit_looks_further_ahead_and_eases_into_curves_with_the_top_speed(controller: str, speed: float, lookahead: float, radius: float, tmp_path: Path) -> None:
-    plugin = _follow_path(tmp_path, controller, {"velocity_limits": {"linear": [-speed, speed], "angular": [-2.0, 2.0]}})
+    plugin = _pursuit(tmp_path, controller, {"velocity_limits": {"linear": [-speed, speed], "angular": [-2.0, 2.0]}})
     assert plugin["use_velocity_scaled_lookahead_dist"] is True
     assert plugin["min_lookahead_dist"] == 0.6
     assert plugin["max_lookahead_dist"] == pytest.approx(lookahead)
     assert plugin["lookahead_time"] * speed <= plugin["max_lookahead_dist"]
     assert plugin["regulated_linear_scaling_min_radius"] == pytest.approx(radius)
+    assert _path_length(tmp_path, controller, speed) == pytest.approx(max(2.0, lookahead))
 
 
 @pytest.mark.parametrize("controller", ["regulated_pure_pursuit", "rotation_shim"])
 def test_pursuit_turns_in_place_within_the_angular_acceleration_of_the_caps(controller: str, tmp_path: Path) -> None:
-    plugin = _follow_path(tmp_path, controller, {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "acceleration_limits": {"linear": 1.0, "angular": 0.8}})
-    assert plugin["max_angular_accel"] == 0.8
+    mobile = {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}, "acceleration_limits": {"linear": 1.0, "angular": 0.8}}
+    assert _follow_path(tmp_path, controller, mobile)["max_angular_accel"] == 0.8
+    assert _pursuit(tmp_path, controller, mobile)["max_angular_accel"] == 0.8
 
 
 @pytest.mark.parametrize(("lateral", "seen"), [(None, False), ([-0.3, 0.3], True)])
@@ -109,3 +123,17 @@ def test_every_shipped_base_names_its_planner_limits(model: str) -> None:
     caps = RobotIdentifier(model).resolve_sync().caps
     if "mobile" in caps.available:
         assert caps.mobile.velocity_limits is not None
+
+
+DEAD_IN_NAV2_1_5 = {"prune_distance", "forward_prune_distance", "max_robot_pose_search_dist", "transform_tolerance"}
+
+
+@pytest.mark.parametrize("controller", ["dwb", "graceful", "mppi", "regulated_pure_pursuit", "rotation_shim"])
+def test_no_controller_sets_a_key_only_the_path_handler_or_the_costmap_reads(controller: str, tmp_path: Path) -> None:
+    plugin = _follow_path(tmp_path, controller, {"velocity_limits": {"linear": [-1.0, 1.0], "angular": [-2.0, 2.0]}})
+    assert not DEAD_IN_NAV2_1_5 & (set(plugin) | set(plugin.get("primary_controller", {})))
+
+
+def test_an_overlay_that_fixes_the_pursuit_lookahead_keeps_the_path_that_long() -> None:
+    overlay = yaml.safe_load((NAV2 / "overlays" / "follow_dynamic_rpp.yaml").read_text())["substitutions"]["controller_plugins_dict"]
+    assert overlay["PathHandler"]["prune_distance"] >= overlay["FollowPath"]["max_lookahead_dist"]

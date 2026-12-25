@@ -238,7 +238,7 @@ planner turn at. MPPI also gets `${mppi_time_steps}`, `${mppi_prune_distance}` a
 `${mppi_v_std}` from the top speed (`mppi_speed_params` in `nav2.py`): it drives no
 faster than the pruned path over the horizon, so the path covers top speed times the
 horizon, the horizon shortens from 5.6 s until that fits the local costmap, and the
-speed sampling widens above 1 m/s. DWB gets `${dwb_forward_prune_distance}`, the path
+speed sampling widens above 1 m/s. DWB gets `${dwb_prune_distance}`, the path
 length its rollout covers at top speed, and the rotation shim `${shim_sampling_distance}`,
 a heading point the base has not passed yet when a new plan arrives. Pure pursuit, alone or
 under the shim, looks ahead as far as the base drives in 1.2 s at its current speed, between
@@ -581,7 +581,7 @@ does a `policy` on a robot without `config/policies/`. The resolved variant shap
 instance: `default_angles` become the `initial_value` of the named joints in the rendered
 and served URDF, `assembly.drives` and `assembly.mobile` are deep-merged over the
 `drives` and `mobile` sections before overrides, and the simulators add a
-`policy_controller` (`position_controllers/JointGroupPositionController` over
+`policy_controller` (`forward_command_controller/ForwardCommandController` on the position interface of
 `joint_names`) to the control config and its spawn list, dropping `upper_body_controller`
 for a `whole_body` policy. `RobotCaps.snapshot()` records the variant under `request`.
 
