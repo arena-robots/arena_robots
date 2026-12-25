@@ -133,7 +133,7 @@ def generate_launch_description():
         if slam:
             lifecycle_nodes = ['slam_toolbox', *lifecycle_nodes]
 
-        manager_parameters = [{'autostart': True}, {'node_names': lifecycle_nodes}, nav2_configured_params]
+        manager_parameters = [{'autostart': True}, {'node_names': lifecycle_nodes}, nav2_configured_params, {'use_sim_time': False}]
         if is_composed:
             names = [*(name for name in full_lifecycle_nodes if name in lifecycle_nodes), 'lifecycle_manager_navigation']
             nav2_nodes = [

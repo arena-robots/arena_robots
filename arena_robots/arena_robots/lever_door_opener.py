@@ -405,7 +405,7 @@ class LeverDoorOpener(Node):
             out_file.write_text(json.dumps(metrics, indent=2))
             self.get_logger().info(f"Saved run metrics to {self._metrics_path}")
         except Exception as exc:
-            self.get_logger().warn(f"Could not save metrics to {self._metrics_path}: {exc}")
+            self.get_logger().warning(f"Could not save metrics to {self._metrics_path}: {exc}")
 
 
 def main(args: list[str] | None = None) -> None:
