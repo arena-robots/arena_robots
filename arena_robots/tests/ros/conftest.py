@@ -154,6 +154,7 @@ class GotoRig:
             self._status_pub = self.peer.create_publisher(GoalStatusArray, f"{self.namespace}/follow_path/_action/status", qos_profile_action_status_default)
             until(lambda: self._status_pub.get_subscription_count() == 1, "follow_path status subscription")
         self._status_pub.publish(GoalStatusArray(status_list=[GoalStatus(status=GoalStatus.STATUS_EXECUTING if executing else GoalStatus.STATUS_SUCCEEDED)]))
+        self.deliver(self._status_pub)
 
     def controller_output(self, stamp: float | None = None) -> None:
         """Publish one controller command on cmd_vel_nav, stamped `stamp` or the handler node's sim time."""
@@ -166,6 +167,16 @@ class GotoRig:
         msg = TwistStamped()
         msg.header.stamp = (self.node.sim_time if stamp is None else Time.from_float(stamp)).to_msg()
         self._cmd_pub.publish(msg)
+        self.deliver(self._cmd_pub)
+
+    def deliver(self, publisher: Any) -> None:
+        """Wait until the handler node has taken everything `publisher` sent."""
+        from rclpy.duration import Duration
+
+        assert publisher.wait_for_all_acked(Duration(seconds=5.0)), f"{publisher.topic_name} was not acknowledged within 5 s"
+        taken = threading.Event()
+        self._executor.create_task(lambda: self._executor.create_task(taken.set))
+        assert taken.wait(5.0), f"the handler did not take {publisher.topic_name} within 5 s"
 
     def clock(self, seconds: float) -> None:
         """Publish /clock at `seconds` until the handler node holds it."""
