@@ -2,6 +2,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:include filename="$(find arena_robots)/robots/rbvogui/urdf/bodies/rbvogui/rbvogui_base.gazebo.xacro" />
+  <xacro:include filename="$(find arena_robots)/components/utils/lidar_bracket.urdf.xacro" />
 
   <xacro:macro name="rbvogui_body" params="prefix:=robot_ hq:=true">
 
@@ -49,6 +50,8 @@
           </geometry>
         </xacro:unless>
       </visual>
+      <xacro:lidar_bracket_visual x="0.53" y="0.33" z="0.1145" yaw="${PI/4}" length="0.14" thickness="0.02" />
+      <xacro:lidar_bracket_visual x="-0.53" y="-0.33" z="0.1145" yaw="${-3*PI/4}" length="0.14" thickness="0.02" />
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0 " />
         <geometry>

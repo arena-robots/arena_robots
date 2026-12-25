@@ -1,6 +1,8 @@
 <?xml version="1.0"?>
 <robot name="rbkairos" xmlns:xacro="http://wiki.ros.org/xacro">
 
+  <xacro:include filename="$(find arena_robots)/components/utils/lidar_bracket.urdf.xacro" />
+
   <xacro:macro name="rbkairos_plus_body" params="prefix:=robot_">
 
   <!-- Robot mechanical and motor parameters -->
@@ -39,6 +41,8 @@
         <color rgba="0.0 0.0 0.0 1"/>
       </material>
     </visual>
+    <xacro:lidar_bracket_visual x="0.42109" y="-0.32737" z="0.16037" yaw="${-PI/4}" length="0.13" thickness="0.045" />
+    <xacro:lidar_bracket_visual x="-0.42109" y="0.32737" z="0.16037" yaw="${3*PI/4}" length="0.13" thickness="0.045" />
     <collision>
        <origin xyz="0 0 0" rpy="0 0 0 " />
        <geometry>
