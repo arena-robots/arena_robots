@@ -249,6 +249,7 @@ behavior_server:
       plugin: "nav2_behaviors::Spin"
     backup:
       plugin: "nav2_behaviors::BackUp"
+      minimum_speed: 0.05
     drive_on_heading:
       plugin: "nav2_behaviors::DriveOnHeading"
     wait:
