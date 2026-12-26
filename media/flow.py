@@ -67,13 +67,8 @@ named = {n for g in ROBOTS for n, _ in g}
 ROBOTS = [[(n, s) for n, s in g if n in DATA] for g in ROBOTS]
 for name in sorted(set(DATA) - named):
     has = set(DATA[name]["has"])
-    ROBOTS[1 if "arm" in has else 2 if {"gait", "policy"} & has else 0].append(
-        (name, name)
-    )
-S, D, W, M = [
-    [k for k in LANES if LANES[k][1] == kind]
-    for kind in ("sensor", "drive", "walk", "arm")
-]
+    ROBOTS[1 if "arm" in has else 2 if {"gait", "policy"} & has else 0].append((name, name))
+S, D, W, M = [[k for k in LANES if LANES[k][1] == kind] for kind in ("sensor", "drive", "walk", "arm")]
 BASE = [*D, "gait", "policy"]
 FREE = [k for k in BASE if k != "ackermann"]
 # what each consumer reads, from its code: lanes, facts derived from the URDF
@@ -179,11 +174,7 @@ FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans,Helvetica,Arial,sans
 
 def text_width(s: str, size: float, weight: int = 400) -> float:
     """Width of s by the ADVANCES table, the same on every machine."""
-    return (
-        sum(ADVANCES[weight >= 600].get(c, 600) for c in s.replace("\u00a0", " "))
-        * size
-        / 1000
-    )
+    return sum(ADVANCES[weight >= 600].get(c, 600) for c in s.replace("\u00a0", " ")) * size / 1000
 
 
 def fixed_width(s: str, size: float, weight: int = 400) -> str:
@@ -191,16 +182,16 @@ def fixed_width(s: str, size: float, weight: int = 400) -> str:
     return f'textLength="{text_width(s, size, weight):.1f}" lengthAdjust="spacingAndGlyphs"'
 
 
-def mix(a, b, part):
+def mix(a: str, b: str, part: float) -> str:
     """Color `a` at `part` over color `b`."""
-    return "#" + "".join(
-        f"{round(int(a[i : i + 2], 16) * part + int(b[i : i + 2], 16) * (1 - part)):02x}"
-        for i in (1, 3, 5)
-    )
+    return "#" + "".join(f"{round(int(a[i : i + 2], 16) * part + int(b[i : i + 2], 16) * (1 - part)):02x}" for i in (1, 3, 5))
+
+
+type Part = tuple[str, float, float, float, float]
 
 
 class Svg:
-    def __init__(self, dark):
+    def __init__(self, dark: bool) -> None:
         self.ink, self.soft, self.bg, self.box, self.edge, self.rule, self.red = (
             (
                 "#e6edf3",
@@ -223,54 +214,28 @@ class Svg:
             )
         )
         self.kind = {k: v[dark] for k, v in KINDS.items()}
-        self.tint = {
-            k: mix(c, self.bg, 0.2 if dark else 0.12) for k, c in self.kind.items()
-        }
+        self.tint = {k: mix(c, self.bg, 0.2 if dark else 0.12) for k, c in self.kind.items()}
         self.col = {k: self.kind[v[1]] for k, v in LANES.items()}
-        self.o = []
-        self.boxes, self.texts = [], []
+        self.o: list[str] = []
+        self.boxes: list[Part] = []
+        self.texts: list[Part] = []
 
-    def text(
-        self,
-        x,
-        y,
-        s,
-        size=17,
-        fill=None,
-        anchor="start",
-        weight=400,
-        turn=None,
-        halo=True,
-    ):
+    def text(self, x: float, y: float, s: str, size: float = 17, fill: str | None = None, anchor: str = "start", weight: int = 400, turn: int | None = None, halo: bool = True) -> None:
         long, back = (
             text_width(s, size, weight),
             {"start": 0, "middle": 0.5, "end": 1}[anchor],
         )
         a, up, down = -back * long, 0.72 * size, 0.2 * size
-        self.texts.append(
-            (s, x - up, y - a - long, x + down, y - a)
-            if turn
-            else (s, x + a, y - up, x + a + long, y + down)
-        )
-        at = (
-            f'transform="translate({x} {y}) rotate({turn})"'
-            if turn
-            else f'x="{x}" y="{y}"'
-        )
-        self.o.append(
-            f'<text {at} font-size="{size}" fill="{fill or self.ink}" text-anchor="{anchor}" font-weight="{weight}" stroke="{self.bg}" stroke-width="{5 if halo else 0}" paint-order="stroke" stroke-linejoin="round" {fixed_width(s, size, weight)}>{s}</text>'
-        )
+        self.texts.append((s, x - up, y - a - long, x + down, y - a) if turn else (s, x + a, y - up, x + a + long, y + down))
+        at = f'transform="translate({x} {y}) rotate({turn})"' if turn else f'x="{x}" y="{y}"'
+        self.o.append(f'<text {at} font-size="{size}" fill="{fill or self.ink}" text-anchor="{anchor}" font-weight="{weight}" stroke="{self.bg}" stroke-width="{5 if halo else 0}" paint-order="stroke" stroke-linejoin="round" {fixed_width(s, size, weight)}>{s}</text>')
 
-    def line(self, d, color=None, w=4.5):
-        self.o.append(
-            f'<path d="{d}" fill="none" stroke="{color or self.ink}" stroke-width="{w}" stroke-linejoin="round"/>'
-        )
+    def line(self, d: str, color: str | None = None, w: float = 4.5) -> None:
+        self.o.append(f'<path d="{d}" fill="none" stroke="{color or self.ink}" stroke-width="{w}" stroke-linejoin="round"/>')
 
-    def node(self, x, y, w, s, h=32, sub=None, size=17, kind=None, name=None):
+    def node(self, x: float, y: float, w: float, s: str, h: float = 32, sub: str | None = None, size: float = 17, kind: str | None = None, name: str | None = None) -> None:
         self.boxes.append((f"box {name or s}", x, y - h / 2, x + w, y + h / 2))
-        self.o.append(
-            f'<rect x="{x}" y="{y - h / 2}" width="{w}" height="{h}" rx="5" fill="{self.tint[kind] if kind else self.box}" stroke="{self.kind[kind] if kind else self.edge}" stroke-width="1.8"/>'
-        )
+        self.o.append(f'<rect x="{x}" y="{y - h / 2}" width="{w}" height="{h}" rx="5" fill="{self.tint[kind] if kind else self.box}" stroke="{self.kind[kind] if kind else self.edge}" stroke-width="1.8"/>')
         if s:
             self.text(
                 x + w / 2,
@@ -284,11 +249,9 @@ class Svg:
         if sub:
             self.text(x + w / 2, y + 15, sub, 14, self.soft, "middle", halo=False)
 
-    def bar(self, x, y, w, h, s, turn=False, size=17):
+    def bar(self, x: float, y: float, w: float, h: float, s: str, turn: bool = False, size: float = 17) -> None:
         self.boxes.append((f"bar {s}", x, y, x + w, y + h))
-        self.o.append(
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="5" fill="{self.red}"/>'
-        )
+        self.o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="5" fill="{self.red}"/>')
         dx, dy = (6, 0) if turn else (0, 6)
         self.text(
             x + w / 2 + dx,
@@ -302,22 +265,18 @@ class Svg:
             halo=False,
         )
 
-    def ring(self, x, y, key, r=7, w=4):
-        self.o.append(
-            f'<circle cx="{x}" cy="{y}" r="{r}" fill="{self.bg}" stroke="{self.col.get(key, self.ink)}" stroke-width="{w}"/>'
-        )
+    def ring(self, x: float, y: float, key: str, r: float = 7, w: float = 4) -> None:
+        self.o.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{self.bg}" stroke="{self.col.get(key, self.ink)}" stroke-width="{w}"/>')
 
-    def user(self, x, y, w, name, h, reads, facts, size=17):
+    def user(self, x: float, y: float, w: float, name: str, h: float, reads: list[str], facts: list[str], size: float = 17) -> None:
         """A use case box with one mark per kind of data it reads, black for URDF facts."""
         self.node(x, y, w, "", h, name=name)
         used = {LANES[k][1] for k in reads} | ({"body"} if facts else set())
         for i, k in enumerate(k for k in [*KINDS, "body"] if k in used):
-            self.o.append(
-                f'<rect x="{x + 7 + i * 7}" y="{y - h / 2 + 6}" width="5" height="{h - 12}" fill="{self.kind.get(k, self.ink)}"/>'
-            )
+            self.o.append(f'<rect x="{x + 7 + i * 7}" y="{y - h / 2 + 6}" width="5" height="{h - 12}" fill="{self.kind.get(k, self.ink)}"/>')
         self.text(x + 46, y + 5.5, name, size, weight=500, halo=False)
 
-    def check(self, path, w, h):
+    def check(self, path: Path, w: float, h: float) -> None:
         """Ends the script when boxes or texts overlap, a text leaves its box or something leaves the page."""
         faults = []
         parts = self.boxes + self.texts
@@ -327,11 +286,7 @@ class Svg:
             for j, (b, bx, by, br, bb) in enumerate(parts[i + 1 :], i + 1):
                 if min(ar, br) - max(ax, bx) < 0.5 or min(ab, bb) - max(ay, by) < 0.5:
                     continue
-                if (
-                    i < len(self.boxes) <= j
-                    and ax < (bx + br) / 2 < ar
-                    and ay < (by + bb) / 2 < ab
-                ):
+                if i < len(self.boxes) <= j and ax < (bx + br) / 2 < ar and ay < (by + bb) / 2 < ab:
                     if bx < ax + 1 or br > ar - 1 or by < ay or bb > ab:
                         faults.append(f"text {b} is larger than its {a}")
                 else:
@@ -339,18 +294,16 @@ class Svg:
         if faults:
             raise SystemExit(f"{path.name}:\n" + "\n".join(faults))
 
-    def save(self, path, w, h):
+    def save(self, path: Path, w: float, h: float) -> None:
         self.check(path, w, h)
-        path.write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" font-family="{FONT}"><title>Data flow of arena_robots</title><rect width="{w}" height="{h}" fill="{self.bg}"/>{"".join(self.o)}</svg>\n'
-        )
+        path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" font-family="{FONT}"><title>Data flow of arena_robots</title><rect width="{w}" height="{h}" fill="{self.bg}"/>{"".join(self.o)}</svg>\n')
 
 
-def action(kind):
+def action(kind: str) -> str:
     return SPELLED.get(kind, kind.replace("_", " ").title())
 
 
-def wide(dark, path):
+def wide(dark: bool, path: Path) -> None:
     """Files left, robots in the middle, use cases right."""
     g = Svg(dark)
     top, dy, gap = (
@@ -363,9 +316,7 @@ def wide(dark, path):
         y += 0 if last is None else dy + gap * (kind != last)
         Y[k], last = y, kind
     xh, wh, xt, xl = 14, 156, 186, 198
-    xb = max(
-        330, 11 + xl + round(max(text_width(v[0], 17, 600) for v in LANES.values()))
-    )
+    xb = max(330, 11 + xl + round(max(text_width(v[0], 17, 600) for v in LANES.values())))
     x, X = xb + 54, {}
     for grp in ROBOTS:
         for n, _ in grp:
@@ -445,22 +396,10 @@ def wide(dark, path):
             y += h + near
         y += far - near
         ends = [at[grp[0][0]], at[grp[-1][0]]]
-        g.line(
-            f"M{xr + 26} {sum(ends) / 2}H{xj}M{xj} {ends[0] - 2.25}V{ends[1] + 2.25}"
-        )
+        g.line(f"M{xr + 26} {sum(ends) / 2}H{xj}M{xj} {ends[0] - 2.25}V{ends[1] + 2.25}")
         for n, reads, facts in grp:
             g.line(f"M{xj} {at[n]}H{xu}")
             g.user(xu, at[n], wu, n, h, reads, facts)
-
-    def upright(x, y0, y1, name, kind=None, sub=None):
-        """A slim box from y0 to y1 with its name read from bottom to top."""
-        mid, shift = (y0 + y1) / 2, 49 if sub else 0
-        g.node(x, mid, 28, "", y1 - y0, kind=kind)
-        g.text(
-            x + 20, mid + shift, name, anchor="middle", weight=500, turn=-90, halo=False
-        )
-        if sub:
-            g.text(x + 19, mid - shift, sub, 14, g.soft, "middle", turn=-90, halo=False)
 
     groups = {}
     for k, a in ACTIONS.items():
@@ -517,18 +456,14 @@ def wide(dark, path):
     g.save(path, xs + 40, max(yf + 50, round(y1) + 14))
 
 
-def tall(dark, path):
+def tall(dark: bool, path: Path) -> None:
     """Lanes on top, one row per robot, then the use cases as boxes, for phones."""
     g = Svg(dark)
     w, keys = 420, [*LANES, "urdf"]
-    left = max(
-        150, round(max(text_width(s, 15, 600) for grp in ROBOTS for _, s in grp)) + 18
-    )
+    left = max(150, round(max(text_width(s, 15, 600) for grp in ROBOTS for _, s in grp)) + 18)
     step = min(12.8, (393.3 - left) / (len(keys) - 1))
     if step < 11.6:
-        raise SystemExit(
-            f"{path.name}:\nrings of neighboring lanes overlap, {len(keys)} lanes beside the longest robot name"
-        )
+        raise SystemExit(f"{path.name}:\nrings of neighboring lanes overlap, {len(keys)} lanes beside the longest robot name")
     X = {k: 409 - i * step for i, k in enumerate(keys)}
     Y = {k: 24 + i * 25 for i, k in enumerate(keys)}
     label = {k: v[0] for k, v in LANES.items()} | {"urdf": "URDF"}
@@ -568,7 +503,7 @@ def tall(dark, path):
     x1, x2, wu, h, xe, pitch = 28, 212, 176, 28, 404, 34
     y, spine = yf + 68, []
 
-    def users(*rows):
+    def users(*rows: list[str]) -> list[float]:
         """Rows of use case boxes on the left spine, their heights."""
         nonlocal y
         ys = []
@@ -581,10 +516,9 @@ def tall(dark, path):
             y += pitch
         return ys
 
-    def gather(ys, to):
+    def gather(ys: list[float], to: float) -> None:
         g.line(
-            f"M{x2 + wu} {ys[0]}H{xe}V{to}H{x2 + wu}"
-            + "".join(f"M{x2 + wu} {v}H{xe}" for v in ys[1:]),
+            f"M{x2 + wu} {ys[0]}H{xe}V{to}H{x2 + wu}" + "".join(f"M{x2 + wu} {v}H{xe}" for v in ys[1:]),
             w=3,
         )
 
@@ -629,16 +563,9 @@ def tall(dark, path):
 
 
 if __name__ == "__main__":
-    lost = [
-        f"{user}: {PACKAGE}{f}"
-        for user, files in CODE.items()
-        for f in files
-        if not (HERE.parent / PACKAGE / f).is_file()
-    ]
+    lost = [f"{user}: {PACKAGE}{f}" for user, files in CODE.items() for f in files if not (HERE.parent / PACKAGE / f).is_file()]
     if lost:
-        raise SystemExit(
-            "gone, correct USERS and CODE in media/flow.py:\n" + "\n".join(lost)
-        )
+        raise SystemExit("gone, correct USERS and CODE in media/flow.py:\n" + "\n".join(lost))
     for theme in ("light", "dark"):
         wide(theme == "dark", HERE / f"flow-{theme}.svg")
         tall(theme == "dark", HERE / f"flow-phone-{theme}.svg")

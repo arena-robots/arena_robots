@@ -3,6 +3,7 @@
 import ast
 import re
 from pathlib import Path
+from typing import Any, TypedDict
 
 import yaml
 
@@ -15,51 +16,51 @@ DRIVES = {
     "ackermann": "ackermann",
 }
 
+type Yaml = dict[str, Yaml] | list[Yaml] | str | float | bool | None
 
-def load(path):
+
+class Robot(TypedDict):
+    base: str
+    parts: dict[str, list[str]]
+    has: list[str]
+
+
+class Action(TypedDict):
+    cap: str
+    served: bool
+
+
+def load(path: Path) -> dict[str, Any]:
     return (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
 
 
-def component(kind, variant):
+def component(kind: str, variant: str) -> Path:
     """Folder of a component, a family such as arm/ur holds its variants in one file."""
     name = variant.split("[")[0]
     folder = ROOT / "components" / kind / name
     if folder.exists():
         return folder
-    return next(
-        f.parent
-        for f in folder.parent.glob("*/component.yaml")
-        if name in (load(f).get("variants") or [])
-    )
+    return next(f.parent for f in folder.parent.glob("*/component.yaml") if name in (load(f).get("variants") or []))
 
 
-def kinds(node):
+def kinds(node: Yaml) -> set[str]:
     """Every `type` value below a node."""
     if isinstance(node, dict):
-        own = {node["type"]} if isinstance(node.get("type"), str) else set()
-        return own.union(*map(kinds, node.values()))
+        kind = node.get("type")
+        return ({kind} if isinstance(kind, str) else set()).union(*map(kinds, node.values()))
     return set().union(*map(kinds, node)) if isinstance(node, list) else set()
 
 
-def rings(xml):
+def rings(xml: str) -> int:
     return max(
-        (
-            int(n)
-            for n in re.findall(
-                r"<vertical>.*?<samples>(\d+)</samples>", xml, re.DOTALL
-            )
-        ),
+        (int(n) for n in re.findall(r"<vertical>.*?<samples>(\d+)</samples>", xml, re.DOTALL)),
         default=1,
     )
 
 
-def sensors(kind, variant):
+def sensors(kind: str, variant: str) -> set[str]:
     types = kinds(load(component(kind, variant) / "component.yaml").get("sensor"))
-    out = {
-        name
-        for name, source in (("rgb", "image"), ("imu", "imu"), ("contact", "contact"))
-        if source in types
-    }
+    out = {name for name, source in (("rgb", "image"), ("imu", "imu"), ("contact", "contact")) if source in types}
     if kind == "lidar":
         out.add("scan")
     if kind == "camera" and types & {"depth", "pointcloud"}:
@@ -67,25 +68,16 @@ def sensors(kind, variant):
     return out
 
 
-def robot(folder):
+def robot(folder: Path) -> Robot:
     """Base, parts and capabilities of a robot folder, a preset resolved to its base."""
     preset = load(folder / "preset.yaml")
     base = folder.parent / preset["robot"] if preset else folder
-    caps, assembly, control = (
-        load(base / f"{name}.yaml") for name in ("caps", "assembly", "control")
-    )
-    parts = {
-        kind: [p["variant"] for p in group]
-        for kind, group in (assembly.get("defaults") or {}).items()
-    }
+    caps, assembly, control = (load(base / f"{name}.yaml") for name in ("caps", "assembly", "control"))
+    parts = {kind: [p["variant"] for p in group] for kind, group in (assembly.get("defaults") or {}).items()}
     for kind, group in (preset.get("parts") or {}).items():
         parts.setdefault(kind, []).extend(group if isinstance(group, list) else [group])
     manager = control.get("controller_manager", {}).get("ros__parameters", {})
-    types = [
-        c["type"].lower()
-        for c in manager.values()
-        if isinstance(c, dict) and "type" in c
-    ]
+    types = [c["type"].lower() for c in manager.values() if isinstance(c, dict) and "type" in c]
     mobile = caps.get("mobile") or {}
     has = {name for key, name in DRIVES.items() if any(key in t for t in types)}
     for name, present in (
@@ -101,34 +93,26 @@ def robot(folder):
     has |= {cap for cap in ("power", "acoustics") if cap in caps}
     has = has.union(*(sensors(kind, v) for kind, group in parts.items() for v in group))
     urdf = ROOT / f"tests/golden/{base.name}_default.urdf"
-    lidars = (
-        re.findall(
-            r'<sensor [^>]*type="gpu_lidar">.*?</sensor>', urdf.read_text(), re.DOTALL
-        )
-        if urdf.exists()
-        else []
-    )
+    lidars = re.findall(r'<sensor [^>]*type="gpu_lidar">.*?</sensor>', urdf.read_text(), re.DOTALL) if urdf.exists() else []
     if any(rings(lidar) > 1 for lidar in lidars):
         has.add("cloud")
     return {"base": base.name, "parts": parts, "has": sorted(has)}
 
 
-def actions():
+def actions() -> dict[str, Action]:
     """Capability of every TaskKind and whether the task server has an endpoint for it, from the source text."""
     tree = ast.parse((ROOT / "arena_robots/task_kinds.py").read_text())
-    kinds, tables = {}, {}
+    kinds: dict[str, str] = {}
+    tables: dict[str, dict[str, str]] = {}
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == "TaskKind":
-            kinds = {
-                a.targets[0].id: a.value.value
-                for a in node.body
-                if isinstance(a, ast.Assign)
-            }
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.value, ast.Dict):
-            tables[node.target.id] = {
-                k.attr: v.value
-                for k, v in zip(node.value.keys, node.value.values, strict=True)
-            }
+        match node:
+            case ast.ClassDef(name="TaskKind", body=body):
+                for entry in body:
+                    match entry:
+                        case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                            kinds[name] = ast.literal_eval(value)
+            case ast.AnnAssign(target=ast.Name(id=table), value=ast.Dict(keys=keys, values=values)):
+                tables[table] = {k.attr: ast.literal_eval(v) for k, v in zip(keys, values, strict=True) if isinstance(k, ast.Attribute)}
     return {
         value: {
             "cap": tables["TASK_KIND_CAP"][name],
@@ -138,10 +122,6 @@ def actions():
     }
 
 
-def robots():
+def robots() -> dict[str, Robot]:
     """Every robot with a definition, by folder name."""
-    return {
-        d.name: robot(d)
-        for d in sorted((ROOT / "robots").iterdir())
-        if (d / "caps.yaml").exists() or (d / "preset.yaml").exists()
-    }
+    return {d.name: robot(d) for d in sorted((ROOT / "robots").iterdir()) if (d / "caps.yaml").exists() or (d / "preset.yaml").exists()}
