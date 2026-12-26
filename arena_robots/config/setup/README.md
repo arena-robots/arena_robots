@@ -31,6 +31,7 @@ grammar, not a fixed field list:
   name: jackal_lead        # optional: instance name / namespace prefix (default: unset, see below)
   count: 3                 # optional: expand into N independent Configs (default: 1)
   pos: [1.0, 2.0, 0.0]     # optional: initial pose [x, y, yaw], consumed by Robot.parse (default: (0, 0, 0))
+  limits: true             # optional: command limits, true, false or a list of joint names, see below
   policy: rl_gym           # optional: walking policy variant, a file stem under robots/<robot>/config/policies/ (default: the policy of the robot's assembly.yaml)
   adapters:                # optional: cap -> adapter kind
     mobile: nav2
@@ -59,7 +60,7 @@ than one anonymous instance of the same robot exists, `<robot>_0`,
 `<robot>_1`, etc. (`<robot>` is the base robot of a preset). The shorthand string form (`- jackal`) always sets an
 explicit `name` equal to the robot name, so it is never anonymous.
 
-`robot`, `name`, `count`, `parts`, `frames`, `adapters`, `caps`, `extra`, `policy` are reserved
+`robot`, `name`, `count`, `parts`, `frames`, `adapters`, `caps`, `extra`, `policy`, `limits` are reserved
 field names and cannot be reused as morphology directive keys. A top-level
 `parts:` dict is rejected for the same reason: directives must be given as
 individual bare keys. Dotted keys are `<cap>.adapter: <kind>`, `frames.<mount>: <stem>`
@@ -75,6 +76,28 @@ Morphology directives and `frames` are only valid for a robot whose
 `policy` selects one of the robot's walking policy variants
 ([robots/README.md](../../robots/README.md#configpoliciesvariantyaml-walking-policy-variants)).
 A name the robot does not declare raises.
+
+### Command limits
+
+`limits` selects the joints whose commands the ros2_control controller manager
+limits to the URDF limits, in every simulator that runs one. A robot that does
+not set it takes the env's `robot.limits` launch argument, `false` by default.
+
+| Selection | Setup file | Inline | All robots of the env |
+| --- | --- | --- | --- |
+| every joint | `limits: true` | `robot:=jackal[limits=true]` | `robot.limits:=true` |
+| no joint | `limits: false` | `robot:=jackal[limits=false]` | `robot.limits:=false` |
+| these joints | `limits: [left_elbow_joint, right_elbow_joint]` | `robot:=g1[limits=[left_elbow_joint,right_elbow_joint]]` | `robot.limits:=[left_elbow_joint,right_elbow_joint]` |
+
+A joint list takes exact names of `<ros2_control>` joints that have a command
+interface. A robot with any other name is refused when it is added, with the
+valid ones listed, so a list given to `robot.limits` must fit every robot that
+takes it. The list turns the controller
+manager's limits on and marks every other joint `<limits enable="false"/>` in the
+served URDF. A robot whose `control.yaml` sets `enforce_command_limits` keeps
+that value for the manager whatever the request says. With `false` nothing is
+limited. With `true` a joint list still limits its joints only, and a `false`
+request leaves every joint limited.
 
 ### Cap overrides
 

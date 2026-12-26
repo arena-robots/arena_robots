@@ -77,6 +77,17 @@ def parse_inline_override(value: str | list[str]) -> object:
     return yaml.safe_load(value)
 
 
+def parse_limits(value: object) -> bool | list[str]:
+    """A `limits` value as true (every joint), false (none) or the sorted joint names it lists."""
+    parsed = parse_inline_override(value) if isinstance(value, str) else value
+    if isinstance(parsed, bool):
+        return parsed
+    names = [parsed] if isinstance(parsed, str) else parsed
+    if isinstance(names, list) and all(isinstance(name, str) and name for name in names):
+        return sorted(set(names)) or False
+    raise ValueError(f"limits {value!r}: expected true, false or a list of joint names")
+
+
 def format_inline_override(value: object) -> str:
     """Inverse of :func:`parse_inline_override` for one value."""
     if is_delete(value):

@@ -11,10 +11,10 @@ import yaml
 from arena_simulation_setup.tree import Identifier, ResolverBase
 
 from arena_robots import ARENA_ROBOTS_DIR, preset
-from arena_robots.inline import parse_inline_override
+from arena_robots.inline import parse_inline_override, parse_limits
 
 # Config fields a morphology directive must not shadow.
-_RESERVED_TYPES = frozenset({'robot', 'name', 'count', 'parts', 'frames', 'adapters', 'caps', 'extra', 'policy'})
+_RESERVED_TYPES = frozenset({'robot', 'name', 'count', 'parts', 'frames', 'adapters', 'caps', 'extra', 'policy', 'limits'})
 # Bare keys routed straight to extra (identity-lane, consumed by Robot.parse).
 _EXTRA_KEYS = frozenset({'pos'})
 
@@ -29,6 +29,7 @@ class Config:
     frames: dict[str, str] = attrs.field(factory=dict)  # mount -> frame stem override
     adapters: dict[str, str] = attrs.field(factory=dict)  # cap -> adapter kind
     policy: str | None = None  # optional assembly policy variant
+    limits: bool | list[str] | None = None
     caps: dict[str, typing.Any] = attrs.field(factory=dict)  # '<cap>.<path>' -> value or operation
     extra: dict[str, typing.Any] = attrs.field(factory=dict)  # extra arbitrary data
 
@@ -43,6 +44,7 @@ class Config:
 
         Dict keys route by grammar, not a registry: ``robot``/``name`` are fields,
         ``count`` expands instances, ``pos`` is an identity extra,
+        ``limits`` selects the joints whose command limits are enforced,
         ``adapters`` (dict value) and ``<cap>.adapter`` set adapter kinds, ``frames``
         (dict value) and ``frames.<mount>`` set mount frame-stem overrides, any other dotted
         key ``<cap>.<path>`` is a cap override, and remaining bare keys are morphology
@@ -72,6 +74,12 @@ class Config:
                 continue
             if k == 'policy':
                 fields['policy'] = str(v)
+                continue
+            if k == 'limits':
+                try:
+                    fields['limits'] = parse_limits(v)
+                except ValueError as e:
+                    raise RuntimeError(str(e)) from e
                 continue
             if k in _EXTRA_KEYS:
                 extra[k] = v

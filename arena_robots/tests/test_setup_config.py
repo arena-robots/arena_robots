@@ -154,3 +154,38 @@ class TestConfigParseMorphologyDirectives:
         assert c.parts == {"top": ["arm/ur5e"]}
         assert c.name == "j0"
         assert c.extra["pos"] == (1, 2, 0)
+
+
+class TestConfigParseLimits:
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (True, True),
+            (False, False),
+            ("true", True),
+            ("false", False),
+            ([], False),
+            ("left_elbow_joint", ["left_elbow_joint"]),
+            (["right_elbow_joint", "left_elbow_joint"], ["left_elbow_joint", "right_elbow_joint"]),
+            ("[left_elbow_joint,right_elbow_joint]", ["left_elbow_joint", "right_elbow_joint"]),
+        ],
+    )
+    def test_limits_is_a_field_and_no_morphology_directive(self, value: object, expected: object):
+        from arena_robots.SetupFile import Config
+
+        (config,) = Config.parse({"robot": "g1", "limits": value})
+        assert config.limits == expected
+        assert config.parts == {}
+
+    def test_a_robot_that_requests_none_leaves_limits_unset(self):
+        from arena_robots.SetupFile import Config
+
+        (config,) = Config.parse("jackal")
+        assert config.limits is None
+
+    @pytest.mark.parametrize("value", [1, [True], {"a": True}])
+    def test_a_value_that_is_no_bool_or_joint_list_raises(self, value: object):
+        from arena_robots.SetupFile import Config
+
+        with pytest.raises(RuntimeError, match="limits"):
+            Config.parse({"robot": "jackal", "limits": value})

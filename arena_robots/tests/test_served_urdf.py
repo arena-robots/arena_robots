@@ -451,3 +451,28 @@ def test_every_robot_gives_each_material_color_its_own_name(robot, require_insta
             assert name, f"{robot}: a material with color {rgba} has no name"
             colors.setdefault(name, set()).add(rgba)
     assert {name: rgbas for name, rgbas in colors.items() if len(rgbas) > 1} == {}
+
+
+def _command_limit_switches(description: str) -> dict[str, list[str | None]]:
+    root = ET.fromstring(description)
+    return {joint.get("name"): [limits.get("enable") for limits in joint.findall("limits")] for control in root.iter("ros2_control") for joint in control.findall("joint")}
+
+
+def test_limited_joints_keep_their_command_limits_and_every_other_joint_loses_them():
+    view = RobotIdentifier("go1").resolve_sync()
+    selected = ["FL_hip_joint", "FR_hip_joint"]
+    switches = _command_limit_switches(serve(view, {}, limited_joints=selected).description)
+    assert set(selected) < set(switches)
+    assert {name for name, values in switches.items() if not values} == set(selected)
+    assert all(values == ["false"] for name, values in switches.items() if name not in selected)
+
+
+def test_a_urdf_served_without_a_joint_selection_switches_no_command_limit():
+    view = RobotIdentifier("go1").resolve_sync()
+    assert not any(_command_limit_switches(serve(view, {}).description).values())
+
+
+def test_an_unknown_limited_joint_raises_and_lists_the_valid_ones():
+    view = RobotIdentifier("go1").resolve_sync()
+    with pytest.raises(ValueError, match=r"hip_typo.*FL_hip_joint"):
+        serve(view, {}, limited_joints=["hip_typo"])

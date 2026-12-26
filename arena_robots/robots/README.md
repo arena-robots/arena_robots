@@ -451,6 +451,12 @@ for an arm). See [`husky/control.yaml`](husky/control.yaml) for a diff-drive
 example and [`tiago/control.yaml`](tiago/control.yaml) for an
 arm-extended example.
 
+The controller manager does not limit commands to the URDF limits unless the
+robot request says `limits` (all joints or a list of them, see
+[setup files](../config/setup/README.md#command-limits)) or `control.yaml` sets
+`enforce_command_limits` under `controller_manager.ros__parameters`, which wins
+over the request.
+
 An optional sibling `control.<sim>.yaml` (`sim` a `SimSimulator` value such as
 `gazebo`, `isaac` or `mujoco`) overlays `control.yaml` key by key in that
 simulator only, for a value the simulator's physics needs and the real robot
