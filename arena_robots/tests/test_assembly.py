@@ -558,8 +558,10 @@ class TestBuildRequest:
         from arena_robots.assembly import AssemblyError, build_request
 
         spec = self._spec()
-        with pytest.raises(AssemblyError, match="unknown 'bogus'"):
+        with pytest.raises(AssemblyError, match="unknown 'bogus'.*]$"):
             build_request(spec, {"bogus": ["x"]})
+        with pytest.raises(AssemblyError, match="unknown 'mobile'.*mobile.adapter=<kind>"):
+            build_request(spec, {"mobile": ["manual"]})
 
     def test_socket_targeted_more_than_once_errors(self):
         from arena_robots.assembly import AssemblyError, build_request
