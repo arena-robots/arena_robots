@@ -665,7 +665,6 @@ def nav2_substitutions(
                 'scan_topic': scan_topic,
                 'default_nav_to_pose_bt_xml': retrieve('bt_navigator/ros__parameters/default_nav_to_pose_bt_xml'),
                 'default_nav_through_poses_bt_xml': retrieve('bt_navigator/ros__parameters/default_nav_through_poses_bt_xml'),
-                'plugin_lib_names': retrieve('bt_navigator/ros__parameters/plugin_lib_names'),
             },
             substitute=True,
         ),

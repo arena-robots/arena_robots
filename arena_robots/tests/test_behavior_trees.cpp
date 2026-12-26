@@ -1,13 +1,14 @@
-/// Every inter planner's behavior tree loads with the node plugins its configuration names.
+/// Every inter planner's behavior tree loads with the node plugins bt_navigator registers.
 
 #include <behaviortree_cpp/bt_factory.h>
 #include <behaviortree_cpp/utils/shared_library.h>
 #include <gtest/gtest.h>
+#include <nav2_behavior_tree/plugins_list.hpp>
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <regex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -41,11 +42,10 @@ class BehaviorTree : public testing::TestWithParam<std::string>
 
 TEST_P(BehaviorTree, loads)
 {
-  const std::string config = read(kInterPlanners / GetParam() / "interplanner_config.yaml");
-  const std::regex plugin(R"(-\s+(nav2_\w+))");
   BT::BehaviorTreeFactory factory;
-  for (std::sregex_iterator it(config.begin(), config.end(), plugin), end; it != end; ++it) {
-    factory.registerFromPlugin(BT::SharedLibrary::getOSName((*it)[1]));
+  std::istringstream plugins(nav2::details::BT_BUILTIN_PLUGINS);
+  for (std::string plugin; std::getline(plugins, plugin, ';'); ) {
+    factory.registerFromPlugin(BT::SharedLibrary::getOSName(plugin));
   }
   EXPECT_NO_THROW(factory.registerBehaviorTreeFromText(read(kInterPlanners / GetParam() / "interplanner_behavior.xml")));
 }
