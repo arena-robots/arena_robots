@@ -11,7 +11,7 @@ from arena_robots.Robot import RobotIdentifier
 
 ROBOTS_DIR = Path(ARENA_ROBOTS_DIR) / "robots"
 DERIVED_KEYS = ("footprint", "radius", "is_holonomic", "sensor_frame")
-HOLONOMIC = {"a1", "g1", "go1", "h1", "h1_2", "mpo700", "rbkairos", "rbrobout", "rbvogui", "rskomnidirectional"}
+HOLONOMIC = {"a1", "g1", "go1", "h1", "h1_2", "mpo700", "point_drone", "rbkairos", "rbrobout", "rbvogui", "rskomnidirectional"}
 EXTENT_TOLERANCE = 5e-3
 
 OUTLINES = [

@@ -501,6 +501,23 @@ class CapConfig:
         return v
 
 
+@attrs.define(slots=False)
+class DroneSpec(CapConfig):
+    """Altitude and vertical motion limits of a flying robot."""
+
+    @property
+    def altitude(self) -> Range:
+        return Range.from_value(self.raw.get("altitude"), "drone.altitude")
+
+    @property
+    def vertical_velocity(self) -> Range:
+        return Range.from_value(self.sub("vertical").get("velocity"), "drone.vertical.velocity")
+
+    @property
+    def vertical_acceleration(self) -> float:
+        return float(self.sub("vertical")["acceleration"])
+
+
 INFLATION_MARGIN = 0.4
 CLIMBABLE = ('stairs', 'escalator')
 PIVOT_AXLES = ('front', 'rear')
@@ -1436,6 +1453,8 @@ class RobotCaps:
         """Whether the base drives sideways: a mecanum, swerve or omni drive controller, a CHAMP gait or a walking policy, False for a base that does not drive, None without a control config, gait or policy."""
         if self.view is None:
             return None
+        if 'drone' in self.available:
+            return True
         if (self.robot_dir / 'champ' / 'gait.yaml').is_file() or self.policy_spec is not None:
             return True
         if not (self._section('mobile') or {}).get('drive', True):
@@ -1690,6 +1709,10 @@ class RobotCaps:
         return None if data is None else DrivesSpec(path=self._fact_file('drives'), raw=data, source=self.source('drives'))
 
     @property
+    def drone(self) -> DroneSpec:
+        return DroneSpec(path=self.caps_file, raw=self._load_cap_file('drone'), source=self.source('drone'))
+
+    @property
     def body(self) -> BodySpec:
         data = self._load_fact('body')
         if data is None:
@@ -1728,9 +1751,11 @@ class RobotCaps:
             if data is not None:
                 out[block] = copy.deepcopy(data)
         if 'body' in out:
-            mass = self.body.mass
-            if mass is not None:
+            body = self.body
+            if (mass := body.mass) is not None:
                 out['body']['mass'] = mass
+            if (height := body.height) is not None:
+                out['body']['height'] = height
         return out
 
     def provenance(self, path: str) -> str:

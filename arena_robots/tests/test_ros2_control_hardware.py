@@ -18,5 +18,8 @@ def test_every_ros2_control_block_runs_on_the_gazebo_sim_system(robot, require_i
     view = RobotIdentifier(robot).resolve_sync()
     root = ET.fromstring(serve(view, {}).description)
     plugins = [el.findtext("hardware/plugin", "").strip() for el in root.findall("ros2_control")]
-    assert plugins
+    control = view.model_params.control
+    if control is None or not control.is_ros2_control:
+        assert not plugins
+        return
     assert set(plugins) == {"gz_ros2_control/GazeboSimSystem"}, plugins
