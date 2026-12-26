@@ -6,14 +6,13 @@ import typing
 from arena_bringup.extensions.NodeLogLevelExtension import component_log_arguments
 from arena_rclpy_mixins.launch_argument import LaunchArgument
 from arena_bringup.substitutions import YAMLFileSubstitution, YAMLReplaceSubstitution
-from arena_robots.nav2 import nav2_cfg, nav2_parameter_file, nav2_substitutions
+from arena_robots.nav2 import UnfoldedRewrittenYaml, nav2_cfg, nav2_parameter_file, nav2_substitutions
 from launch import LaunchDescription, SomeSubstitutionsType
 from launch.actions import GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import ComposableNodeContainer, Node, SetRemap
 from launch_ros.descriptions import ComposableNode, ParameterFile
-from nav2_common.launch import RewrittenYaml
 
 
 MAPPING_MODES = ('static', 'slam')  # static = the env's map server, slam = built from the lidar while driving
@@ -80,7 +79,7 @@ def generate_launch_description():
     )
 
     slam_params = ParameterFile(
-        RewrittenYaml(
+        UnfoldedRewrittenYaml(
             source_file=YAMLReplaceSubstitution(obj=YAMLFileSubstitution(nav2_cfg('slam.yaml')), substitutions=YAMLFileSubstitution(substitutions)),
             root_key=namespace.substitution,
             param_rewrites={'use_sim_time': use_sim_time.substitution},

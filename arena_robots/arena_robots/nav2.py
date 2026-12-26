@@ -675,10 +675,22 @@ def nav2_substitutions(
     )
 
 
+class UnfoldedRewrittenYaml(RewrittenYaml):
+    """RewrittenYaml whose file keeps every string on one line."""
+
+    def perform(self, context: launch.LaunchContext) -> str:
+        path = super().perform(context)
+        with open(path) as rewritten:
+            data = yaml.safe_load(rewritten)
+        with open(path, 'w') as unfolded:
+            yaml.dump(data, unfolded, width=math.inf)
+        return path
+
+
 def nav2_parameter_file(substitutions: launch.Substitution, *, namespace: str | launch.Substitution, use_sim_time: str | launch.Substitution, params_overlay: str | launch.Substitution) -> ParameterFile:
     """`nav2.yaml` with its overlay and placeholders filled in, rooted at the robot's namespace."""
     return ParameterFile(
-        RewrittenYaml(
+        UnfoldedRewrittenYaml(
             source_file=YAMLReplaceSubstitution(obj=YAMLFileSubstitution(_overlaid_nav2_yaml(params_overlay)), substitutions=YAMLFileSubstitution(substitutions)),
             root_key=namespace,
             param_rewrites={'use_sim_time': use_sim_time},
