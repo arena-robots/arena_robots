@@ -345,7 +345,8 @@ def build_request(spec: AssemblySpec, directives: dict[str, list[str]], *, catal
                     params, caps = _split_args(catalog, lhs, lhs, value, caps)
                     request.setdefault(lhs, []).append(RequestPart(variant=value, mount=None, params=params, caps=caps))
         else:
-            raise AssemblyError(f"unknown '{lhs}': not a mount {sorted(spec.mounts)} nor an accepted type {sorted(known_types)}")
+            hint = f", {lhs}.adapter=<kind> chooses its adapter" if lhs in ('mobile', 'arm', 'lift', 'gripper') else ''
+            raise AssemblyError(f"unknown '{lhs}': not a mount {sorted(spec.mounts)} nor an accepted type {sorted(known_types)}{hint}")
 
     return request, frozenset(cleared_sockets), frozenset(cleared_types)
 

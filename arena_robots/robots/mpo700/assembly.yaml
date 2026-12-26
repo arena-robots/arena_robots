@@ -2,13 +2,13 @@ prefix: ""
 mounts:
   front:
     parent: base_footprint
-    xyz: [0.338, 0.288, 0.223]
+    xyz: [0.327, 0.277, 0.3175]
     rpy: [3.14, 0, 0.79]
     accepts: [lidar]
     frame: front_laser
   rear:
     parent: base_footprint
-    xyz: [-0.338, -0.288, 0.223]
+    xyz: [-0.327, -0.277, 0.3175]
     rpy: [3.14, 0, 3.93]
     accepts: [lidar]
     frame: rear_laser
