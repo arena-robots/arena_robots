@@ -54,6 +54,12 @@ if(BUILD_TESTING)
   ament_add_pytest_test(${PROJECT_NAME}_pytest tests
     TIMEOUT 600
   )
+  find_package(ament_cmake_gtest REQUIRED)
+  find_package(behaviortree_cpp REQUIRED)
+  ament_add_gtest(test_behavior_trees tests/test_behavior_trees.cpp)
+  target_compile_features(test_behavior_trees PRIVATE cxx_std_17)
+  target_compile_definitions(test_behavior_trees PRIVATE INTER_PLANNERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config/nav2/interplanners")
+  target_link_libraries(test_behavior_trees behaviortree_cpp::behaviortree_cpp)
 endif()
 
 ament_package()
