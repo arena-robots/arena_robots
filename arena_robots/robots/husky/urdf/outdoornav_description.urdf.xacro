@@ -163,7 +163,7 @@
       <xacro:include filename="$(find arena_robots)/robots/husky/urdf/accessories/sick_lms1xx_mount.urdf.xacro"/>
       <xacro:include filename="$(find arena_robots)/robots/husky/urdf/_d435.urdf.xacro" />
       <xacro:include filename="$(find arena_robots)/robots/husky/urdf/accessories/d435_gazebo.urdf.xacro" />
-
+      <xacro:include filename="$(find arena_robots)/robots/husky/urdf/accessories/axis_q62.urdf.xacro" />
       <xacro:include filename="$(find arena_robots)/robots/husky/urdf/accessories/gnss_antenna.urdf.xacro" />
 
       <!-- Main backpack shell & mast assembly -->
