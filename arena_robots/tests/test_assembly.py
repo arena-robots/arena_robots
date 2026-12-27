@@ -131,6 +131,36 @@ class TestResolveClearKwargs:
         resolved = resolve(spec, {}, cleared_types=frozenset({"lidar"}))
         assert resolved.placements == []
 
+    def test_a_cleared_socket_stays_empty_through_the_pinned_request(self):
+        from arena_robots.assembly import CLEAR, RequestPart, placed_request, resolve
+
+        spec = self._two_lidar_defaults_spec()
+        resolved = resolve(spec, {}, cleared_sockets=frozenset({"A"}))
+        assert resolved.cleared == [("lidar", "A")]
+        request = placed_request(resolved)
+        assert RequestPart(variant=CLEAR, mount="A") in request["lidar"]
+        again = resolve(spec, request)
+        assert {p.mount.name: p.variant for p in again.placements} == {"B": "b"}
+        assert again.cleared == [("lidar", "A")]
+
+    def test_a_cleared_type_stays_empty_through_the_pinned_request(self):
+        from arena_robots.assembly import placed_request, resolve
+
+        spec = self._two_lidar_defaults_spec()
+        again = resolve(spec, placed_request(resolve(spec, {}, cleared_types=frozenset({"lidar"}))))
+        assert again.placements == []
+
+    def test_leaving_out_the_mount_a_chained_part_sits_on_names_both_ways_out(self):
+        from arena_robots.assembly import AssemblyError, AssemblySpec, DefaultPart, resolve
+
+        spec = AssemblySpec(
+            mounts={"arm_mount": _mount("arm_mount", ["arm"]), "tool": _mount("tool", ["gripper"], parent="@arm_mount:flange")},
+            defaults={"arm": [DefaultPart(variant="a", mount="arm_mount")], "gripper": [DefaultPart(variant="g", mount="tool")]},
+        )
+        with pytest.raises(AssemblyError, match="place a part on 'arm_mount', or leave 'tool' out too with tool=none"):
+            resolve(spec, {}, cleared_sockets=frozenset({"arm_mount"}))
+        assert resolve(spec, {}, cleared_sockets=frozenset({"arm_mount", "tool"})).placements == []
+
     def test_socket_scoped_request_replaces_only_that_sockets_default(self):
         """Filling mount A via a mount-centric request item drops only A's default;
         B's default (same type) survives untouched."""

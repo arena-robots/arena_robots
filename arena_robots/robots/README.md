@@ -350,7 +350,7 @@ vertical extent of every link's collision geometry and sensor frames at zero joi
 - `link` plus `collision: {box: [x, y, z], xyz: [...], rpy: [...]}`: adds a box collision to the link (`xyz` and `rpy` default to zero), for geometry the vendor collision leaves out such as bumpers and fenders.
 - `link` plus `contact: center`: every cylinder collision of the link is narrowed to 1 mm about the same origin, so a wheel touches the ground under its center, where Gazebo grips a wide cylinder at one of its edges. A link without a cylinder collision raises. The body outline and the footprint take the wheel at its full width.
 
-A family component (`arm/ur`) keys its entries under `variants:`, any other file lists them under `patches:`. Link and joint names are written as in the owner's own xacro, component names without the placement stem, and a name the render lacks raises.
+A family component (`arm/ur`) keys its entries under `variants:`, any other file lists them under `patches:`. Link and joint names are written as in the owner's own xacro, component names without the placement stem, and a name the render lacks raises. A robot entry with `mount: <name>` corrects a link of the part on that mount and applies only while the mount holds a part.
 
 A section of `caps.yaml` takes a `source: <url>` key, the document its values come from. It is read by `RobotCaps.source(<section>)` and `CapConfig.source`, kept out of the section data, the effective caps and their hash, and cannot be overridden.
 
@@ -527,6 +527,8 @@ names none, see "`config/policies/<variant>.yaml`" below.
 Requests (`robot:=name[lidar=x,...]`) resolve against this file with replace-on-touch
 semantics; see the grammar section in
 `arena_runtime/arena_runtime/arena_runtime/env/README.md`.
+`none` as the value of a type or a mount (`robot:=jackal[lidar=none]`,
+`robot:=jackal[top=crate_19kg,front=none]`) leaves those defaults out and their mounts empty.
 
 A sensor that is physically present but deliberately left unbridged (e.g. a GPS/navsat
 mast) stays inline in the robot's own xacro; it gets no mount or component entry here.
