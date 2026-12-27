@@ -24,6 +24,7 @@ class AssemblyError(RuntimeError):
 
 
 _CHAINED_PARENT_RE = re.compile(r'^@(?P<mount>[^:]+):(?P<frame>.+)$')
+CLEAR = 'none'
 
 
 def parse_chained_parent(parent: str) -> tuple[str, str] | None:
@@ -50,6 +51,8 @@ class Mount:
     frame: str | None = None
     """Identity stem substituted for ${mount} at render (frame+joint+sensor frame_id);
     None -> falls back to name. Decouples addressing (name) from the sim2real contract."""
+    yields_to: dict[str, tuple[float, float, float]] = attrs.field(factory=dict)
+    """The xyz this mount moves to while the named mount holds a part, first filled one wins."""
 
     @property
     def chained_parent(self) -> tuple[str, str] | None:
@@ -181,8 +184,13 @@ class AssemblySpec:
                 rpy=(float(rpy[0]), float(rpy[1]), float(rpy[2])),
                 accepts=tuple(str(a) for a in m.get('accepts', [])),
                 frame=str(frame_raw) if frame_raw is not None else None,
+                yields_to={str(other): (float(p[0]), float(p[1]), float(p[2])) for other, p in m.get('yields_to', {}).items()},
             )
         _validate_mount_dag(mounts)
+        for mount in mounts.values():
+            unknown = sorted(set(mount.yields_to) - set(mounts))
+            if unknown:
+                raise AssemblyError(f"mount '{mount.name}' yields_to unknown mounts {unknown}; declared mounts: {sorted(mounts)}")
 
         defaults: dict[str, list[DefaultPart]] = {}
         for t, entries in data.get('defaults', {}).items():
@@ -233,6 +241,8 @@ class Placement:
 class ResolvedAssembly:
     placements: list[Placement] = attrs.field(factory=list)
     warnings: list[str] = attrs.field(factory=list)
+    cleared: list[tuple[str, str | None]] = attrs.field(factory=list)
+    """``(type, mount)`` of every default part left out with nothing placed on its mount."""
 
 
 @attrs.define(slots=True)
@@ -272,10 +282,15 @@ def _split_args(catalog: Catalog, lhs: str, type_: str, variant: str, bracket: d
 
 
 def placed_request(resolved: ResolvedAssembly) -> dict[str, list[RequestPart]]:
-    """The fully pinned type-keyed request that resolves back to ``resolved``'s placements."""
+    """The fully pinned type-keyed request that resolves back to ``resolved``'s placements, a left out default as a ``none`` part on its mount."""
     request: dict[str, list[RequestPart]] = {}
     for placement in resolved.placements:
         request.setdefault(placement.type, []).append(RequestPart(variant=placement.variant, mount=placement.mount.name, params=dict(placement.args), overrides=dict(placement.overrides), caps=dict(placement.caps)))
+    for type_, mount in resolved.cleared:
+        if mount is not None:
+            request.setdefault(type_, []).append(RequestPart(variant=CLEAR, mount=mount))
+        elif type_ not in request:
+            request[type_] = []
     return request
 
 
@@ -455,7 +470,7 @@ def resolve(
             inventory = ", ".join(f"{m.name} accepts {sorted(m.accepts)}" for m in spec.mounts.values()) or "(no mounts declared)"
             raise AssemblyError(f"robot declares no '{t}' mounts; mount inventory: {inventory}")
         pinned_defaults: dict[tuple[str | None, str], DefaultPart] = {(d.mount, d.variant): d for d in spec.defaults.get(t, []) if d.mount is not None}
-        effective.setdefault(t, []).extend(_pinned_item(t, p, pinned_defaults.get((p.mount, p.variant)), i) for i, p in enumerate(requested))
+        effective.setdefault(t, []).extend(_pinned_item(t, p, pinned_defaults.get((p.mount, p.variant)), i) for i, p in enumerate(requested) if p.variant != CLEAR)
 
     flat: list[_Item] = [item for parts in effective.values() for item in parts]
 
@@ -518,9 +533,16 @@ def resolve(
         if chained is not None:
             ref_mount, _frame = chained
             if ref_mount not in placed_mounts:
-                raise AssemblyError(f"'{p.mount.name}' requires '{ref_mount}'")
+                raise AssemblyError(f"'{p.mount.name}' requires '{ref_mount}': place a part on '{ref_mount}', or leave '{p.mount.name}' out too with {p.mount.name}={CLEAR}")
 
-    return ResolvedAssembly(placements=placements, warnings=warnings)
+    for p in placements:
+        moved = next((xyz for other, xyz in p.mount.yields_to.items() if other in placed_mounts), None)
+        if moved is not None:
+            p.mount = attrs.evolve(p.mount, xyz=moved)
+
+    placed_types = {p.type for p in placements}
+    cleared = [(t, d.mount) for t, default_parts in spec.defaults.items() for d in default_parts if (d.mount is not None and d.mount not in placed_mounts) or (d.mount is None and t not in placed_types)]
+    return ResolvedAssembly(placements=placements, warnings=warnings, cleared=cleared)
 
 
 def apply_frame_overrides(resolved: ResolvedAssembly, frames: dict[str, str]) -> ResolvedAssembly:
@@ -534,7 +556,7 @@ def apply_frame_overrides(resolved: ResolvedAssembly, frames: dict[str, str]) ->
     if not frames:
         return resolved
     placements = [attrs.evolve(p, mount=attrs.evolve(p.mount, frame=frames[p.mount.name])) if p.mount.name in frames else p for p in resolved.placements]
-    return ResolvedAssembly(placements=placements, warnings=list(resolved.warnings))
+    return ResolvedAssembly(placements=placements, warnings=list(resolved.warnings), cleared=list(resolved.cleared))
 
 
 def warn_if_blind(resolved: ResolvedAssembly, required_types: set[str]) -> list[str]:

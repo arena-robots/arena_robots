@@ -14,7 +14,7 @@ import yaml
 from ament_index_python.packages import get_package_share_path
 
 if typing.TYPE_CHECKING:
-    from arena_robots.assembly import ResolvedAssembly
+    from arena_robots.assembly import Placement, ResolvedAssembly
     from arena_robots.Robot import RobotView
 
 FILE_NAME = 'urdf_patches.yaml'
@@ -27,6 +27,7 @@ _CENTER_CONTACT_WIDTH = 0.001
 class Patch:
     reason: str
     source: str
+    mount: str | None = None
 
 
 @attrs.frozen(kw_only=True)
@@ -105,6 +106,10 @@ def _parse_entry(entry: object, path: Path) -> Patch:
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{path}: patch {entry!r} needs a {key}")
         meta[key] = value
+    if 'mount' in entry:
+        if not isinstance(entry['mount'], str) or not entry['mount'].strip():
+            raise ValueError(f"{path}: mount of patch {entry!r} must be a mount name")
+        meta['mount'] = entry['mount']
     body = {key: value for key, value in entry.items() if key not in meta}
     keys = frozenset(body)
     if keys == {'link', 'mass'}:
@@ -312,6 +317,15 @@ def _kept(patches: Sequence[Patch], contact: bool) -> list[Patch]:
     return [patch for patch in patches if contact or not isinstance(patch, CenterContact)]
 
 
+def _on_placed(patches: Sequence[Patch], view: RobotView, placements: Sequence[Placement], path: Path) -> list[Patch]:
+    mounts = set(view.assembly.mounts) if view.assembly is not None else set()
+    placed = {placement.mount.name for placement in placements}
+    for patch in patches:
+        if patch.mount is not None and patch.mount not in mounts:
+            raise ValueError(f"{path}: mount {patch.mount!r} of a patch is not a mount of {view.name}")
+    return [patch for patch in patches if patch.mount is None or patch.mount in placed]
+
+
 def apply(root: ET.Element, view: RobotView, resolved: ResolvedAssembly | None, *, contact: bool = True) -> None:
     """Applies the patch files of the placed components, then the robot's own, to the rendered `root`, the `contact: center` entries only with `contact`."""
     from arena_robots.catalog import Catalog
@@ -329,4 +343,4 @@ def apply(root: ET.Element, view: RobotView, resolved: ResolvedAssembly | None, 
         path = components / placement.type / owner / FILE_NAME
         apply_patches(root, _kept(load(path, placement.variant), contact), path=path, prefix=prefixes[index], owns=lambda name, index=index: owner_of(name) == index)
     path = view.path / FILE_NAME
-    apply_patches(root, _kept(load(path), contact), path=path, prefix='', owns=lambda name: owner_of(name) is None)
+    apply_patches(root, _on_placed(_kept(load(path), contact), view, placements, path), path=path, prefix='', owns=lambda name: owner_of(name) is None)

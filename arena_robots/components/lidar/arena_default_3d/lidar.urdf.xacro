@@ -11,9 +11,17 @@
   <xacro:include filename="$(find arena_robots)/urdf/gz_lidar.xacro"/>
 
   <xacro:macro name="arena_default_3d_lidar_mount" params="parent_link *origin frame:=lidar material:=black">
-    <joint name="${frame}_joint" type="fixed">
+    <link name="${frame}_base"/>
+
+    <joint name="${frame}_base_joint" type="fixed">
       <xacro:insert_block name="origin"/>
       <parent link="${parent_link}"/>
+      <child link="${frame}_base"/>
+    </joint>
+
+    <joint name="${frame}_joint" type="fixed">
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <parent link="${frame}_base"/>
       <child link="${frame}"/>
     </joint>
 

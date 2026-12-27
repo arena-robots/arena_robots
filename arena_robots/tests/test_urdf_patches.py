@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 from arena_robots import urdf_facts, urdf_patches
-from arena_robots.assembly import RequestPart
+from arena_robots.assembly import CLEAR, RequestPart
 from arena_robots.Robot import RobotIdentifier, RobotView
 from arena_robots.served_urdf import canonical, serve
 
@@ -117,6 +117,25 @@ def test_a_missing_link_or_joint_raises_naming_the_file_and_the_name(tmp_path: P
     view = _robot(tmp_path, "patches:\n  - {%s, reason: r, source: s}\n" % patch)
     with pytest.raises(ValueError, match=f"{urdf_patches.FILE_NAME}.*{name}"):
         canonical(view, {})
+
+
+def test_a_patch_on_a_mount_the_robot_lacks_raises(tmp_path: Path) -> None:
+    view = _robot(tmp_path, "patches:\n  - {link: arm_link, mass: 3.0, mount: ghost, reason: r, source: s}\n")
+    with pytest.raises(ValueError, match=f"{urdf_patches.FILE_NAME}.*'ghost'"):
+        canonical(view, {})
+
+
+@pytest.mark.parametrize("robot", ["boxer", "g1", "h1", "h1_2"])
+def test_a_robot_patch_on_a_mount_applies_only_while_the_mount_holds_a_part(robot: str, require_installed) -> None:
+    pytest.importorskip("xacro")
+    require_installed(robot)
+    view = RobotIdentifier(robot).resolve_sync()
+    patch = next(patch for patch in urdf_patches.load(view.path / urdf_patches.FILE_NAME) if patch.mount is not None)
+    with_part = {link.get("name") for link in ET.fromstring(canonical(view, {})).findall("link")}
+    part_type = next(type_ for type_, defaults in view.assembly.defaults.items() for default in defaults if default.mount == patch.mount)
+    without = {link.get("name") for link in ET.fromstring(canonical(view, {part_type: [RequestPart(variant=CLEAR, mount=patch.mount)]})).findall("link")}
+    assert patch.link in with_part
+    assert patch.link not in without
 
 
 @pytest.mark.parametrize("missing", ["reason", "source"])

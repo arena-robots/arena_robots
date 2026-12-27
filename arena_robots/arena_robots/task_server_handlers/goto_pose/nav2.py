@@ -10,12 +10,14 @@ from action_msgs.msg import GoalStatus, GoalStatusArray
 from arena_robots_msgs.action import GotoPose
 from geometry_msgs.msg import Point, PoseStamped, Quaternion, TwistStamped
 from nav2_msgs.action import BackUp, DriveOnHeading, NavigateToPose
+from nav_msgs.msg import Path
 from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import GetParameters, SetParameters
 from rclpy.action import ActionClient
 from rclpy.clock import Clock
 from rclpy.duration import Duration
 from rclpy.qos import qos_profile_action_status_default
+from std_msgs.msg import Header
 
 from arena_robots.lockstep_beat import LockstepBeat
 from arena_robots.task_server_handlers import NativeGoals, TaskHandler, _await_within, _executor_sleep
@@ -73,6 +75,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
         self._native_client = ActionClient(node, NavigateToPose, bringup.native_action_name)
         self._backup_client = ActionClient(node, BackUp, str(bringup.namespace("backup")))
         self._drive_client = ActionClient(node, DriveOnHeading, str(bringup.namespace("drive_on_heading")))
+        self._plan_pub = node.create_publisher(Path, str(bringup.namespace("plan")), 1)
         self._beat = LockstepBeat(node, "nav")
         self._beat_period: float | None = None
         self._period = _CONTROLLER_PERIOD_FALLBACK
@@ -236,6 +239,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             arena_fb.distance_remaining = remaining
             arena_fb.eta_seconds = remaining / _STRAIGHT_SPEED
             goal_handle.publish_feedback(arena_fb)
+            self._publish_straight_plan(goal_handle.request.target, along)
 
         if not goal_handle.is_active:
             result.status = GotoPose.Result.STATUS_CANCELED
@@ -255,6 +259,7 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
         if behavior_handle is None or not behavior_handle.accepted:
             return None
 
+        self._publish_straight_plan(goal_handle.request.target, along)
         self._node.get_logger().info(f"straight move: {'backing up' if along < 0.0 else 'driving ahead'} {distance:.3f} m")
         with self._nav2_goals.tracking(goal_handle, behavior_handle):
             wrapped = await behavior_handle.get_result_async()
@@ -274,6 +279,16 @@ class GotoPoseHandlerNav2(TaskHandler[GotoPose.Goal, GotoPose.Feedback, GotoPose
             goal_handle.abort()
             result.status = GotoPose.Result.STATUS_ABORTED
         return result
+
+    def _publish_straight_plan(self, target: PoseStamped, along: float) -> None:
+        """Publish the line of a straight move as its global plan on `<ns>/plan`."""
+        yaw = _yaw(target.pose.orientation)
+        start = PoseStamped(header=target.header)
+        start.pose.position.x = target.pose.position.x - along * math.cos(yaw)
+        start.pose.position.y = target.pose.position.y - along * math.sin(yaw)
+        start.pose.orientation = target.pose.orientation
+        header = Header(stamp=self._node.sim_time.to_msg(), frame_id=target.header.frame_id)
+        self._plan_pub.publish(Path(header=header, poses=[start, target]))
 
     async def _service(self, srv_type: type, name: str) -> Client | None:
         """A ready controller_server parameter client, None after `_SERVICE_WAIT_S` s of wall time."""

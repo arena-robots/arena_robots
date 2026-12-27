@@ -610,10 +610,16 @@
       <visualize>false</visualize>
     </sensor>
   </gazebo>
-  <joint name="lidar_joint" type="fixed">
+  <link name="lidar_base"/>
+  <joint name="lidar_base_joint" type="fixed">
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.057"/>
     <parent link="trunk"/>
+    <child link="lidar_base"/>
+  </joint>
+  <joint name="lidar_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0 0 0.025"/>
+    <parent link="lidar_base"/>
     <child link="lidar"/>
-    <origin rpy="0 0 0" xyz="0 0 0.083"/>
   </joint>
   <link name="lidar">
     <visual>

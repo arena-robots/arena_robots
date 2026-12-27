@@ -1508,10 +1508,16 @@
     <joint_name>wheel_left_link</joint_name>
     <joint_name>wheel_right_link</joint_name>
   </plugin>
-  <joint name="rplidar_joint" type="fixed">
+  <joint name="rplidar_base_joint" type="fixed">
     <parent link="shell_link"/>
+    <child link="rplidar_base"/>
+    <origin rpy="0.0 0.0 1.5707963267948966" xyz="-0.04 0.0 0.052575"/>
+  </joint>
+  <link name="rplidar_base"/>
+  <joint name="rplidar_joint" type="fixed">
+    <parent link="rplidar_base"/>
     <child link="rplidar_link"/>
-    <origin rpy="0.0 0.0 1.5707963267948966" xyz="-0.04 0.0 0.098715"/>
+    <origin rpy="0 0 0" xyz="0 0 0.04614"/>
   </joint>
   <link name="rplidar_link">
     <visual>
