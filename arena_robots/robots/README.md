@@ -515,6 +515,12 @@ preference among them follows mount DECLARATION ORDER in this file, first-declar
 wins. There is no separate `priority:` field; reorder the `mounts:` block itself to
 change preference.
 
+A mount whose parts would collide with another mount's part declares where it moves
+while that mount is filled, `yields_to: {<mount>: [x, y, z]}`. The jackal's `front`
+lidar stands on the plate and moves forward while `top` holds an arm, a crate or a
+second lidar. A part stands on its mount: its base, not its sensing origin, sits at the
+mount's pose, and a part whose sensing origin is higher carries that height itself.
+
 `policy` names the variant of `config/policies/` an instance walks under when its request
 names none, see "`config/policies/<variant>.yaml`" below.
 

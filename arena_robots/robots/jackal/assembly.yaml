@@ -3,10 +3,12 @@ prefix: ""
 mounts:
   front:
     parent: chassis_link
-    xyz: [0.0, 0.0, 0.284]
+    xyz: [0.0, 0.0, 0.184]
     rpy: [0, 0, 0]
     accepts: [lidar]
     frame: lidar
+    yields_to:
+      top: [0.19, 0.0, 0.184]
   imu:
     parent: chassis_link
     xyz: [0, 0, 0]
@@ -14,7 +16,7 @@ mounts:
     accepts: [imu]
   top:
     parent: chassis_link
-    xyz: [0.0, 0.0, 0.205]
+    xyz: [0.0, 0.0, 0.184]
     rpy: [0, 0, 0]
     accepts: [lidar, camera, arm, payload]
   top_tool:

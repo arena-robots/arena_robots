@@ -278,6 +278,7 @@
   <frame attached_to="chassis_link" name="lidar_frame">
     <pose>0.0 0.0 0.284 0 0 0</pose>
   </frame>
+  <link name="lidar_link_base"/>
   <link name="lidar_link">
     <inertial>
       <origin rpy="0 0 0" xyz="0 0 -0.142"/>
@@ -299,10 +300,15 @@
     </collision>
   </link>
   <!-- Fixed joint to attach the LiDAR to the chassis -->
-  <joint name="lidar_joint" type="fixed">
+  <joint name="lidar_joint_base" type="fixed">
     <parent link="chassis_link"/>
+    <child link="lidar_link_base"/>
+    <origin rpy="0 0 0" xyz="0.0 0.0 0.184"/>
+  </joint>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="lidar_link_base"/>
     <child link="lidar_link"/>
-    <origin rpy="0 0 0" xyz="0.0 0.0 0.284"/>
+    <origin rpy="0 0 0" xyz="0 0 0.100"/>
   </joint>
   <!-- TODO: Same note as applies to imu_link -->
   <link name="navsat_link">

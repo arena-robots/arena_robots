@@ -7,6 +7,8 @@
 
   <xacro:macro name="jackal_lidar_mount" params="parent_link *origin frame:=lidar_link joint_name:=lidar_joint">
     <xacro:property name="body_z" value="-0.142"/>
+    <xacro:property name="scan_z" value="0.100"/>
+    <link name="${frame}_base"/>
     <link name="${frame}">
       <inertial>
         <origin xyz="0 0 ${body_z}" rpy="0 0 0"/>
@@ -28,9 +30,15 @@
       </collision>
     </link>
 
-    <joint name="${joint_name}" type="fixed">
+    <joint name="${joint_name}_base" type="fixed">
       <xacro:insert_block name="origin"/>
       <parent link="${parent_link}"/>
+      <child link="${frame}_base"/>
+    </joint>
+
+    <joint name="${joint_name}" type="fixed">
+      <origin xyz="0 0 ${scan_z}" rpy="0 0 0"/>
+      <parent link="${frame}_base"/>
       <child link="${frame}"/>
     </joint>
 

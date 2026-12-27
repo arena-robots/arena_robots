@@ -782,3 +782,34 @@ class TestApplyFrameOverrides:
         resolved = resolve(spec, {})
         overridden = apply_frame_overrides(resolved, {"top": "custom_link"})
         assert _frame_stem(overridden.placements[0].mount) == "custom_link"
+
+
+class TestYieldsTo:
+    _SPEC = {
+        "mounts": {
+            "front": {"parent": "chassis_link", "xyz": [0.0, 0.0, 0.184], "accepts": ["lidar"], "yields_to": {"top": [0.19, 0.0, 0.184]}},
+            "top": {"parent": "chassis_link", "xyz": [0.0, 0.0, 0.184], "accepts": ["lidar", "arm"]},
+        },
+        "defaults": {"lidar": [{"variant": "jackal_default", "mount": "front"}]},
+    }
+
+    def test_mount_keeps_its_pose_while_the_other_is_empty(self):
+        from arena_robots.assembly import AssemblySpec, resolve
+
+        resolved = resolve(AssemblySpec.parse(self._SPEC), {})
+        assert [p.mount.xyz for p in resolved.placements] == [(0.0, 0.0, 0.184)]
+
+    def test_mount_moves_while_the_other_holds_a_part(self):
+        from arena_robots.assembly import AssemblySpec, RequestPart, resolve
+
+        spec = AssemblySpec.parse(self._SPEC)
+        resolved = resolve(spec, {"arm": [RequestPart(variant="ur5e", mount="top")]})
+        poses = {p.mount.name: p.mount.xyz for p in resolved.placements}
+        assert poses == {"front": (0.19, 0.0, 0.184), "top": (0.0, 0.0, 0.184)}
+        assert spec.mounts["front"].xyz == (0.0, 0.0, 0.184)
+
+    def test_parse_rejects_yielding_to_an_unknown_mount(self):
+        from arena_robots.assembly import AssemblyError, AssemblySpec
+
+        with pytest.raises(AssemblyError, match="yields_to unknown mounts \\['tpo'\\]"):
+            AssemblySpec.parse({"mounts": {"front": {"parent": "base_link", "xyz": [0, 0, 0], "accepts": ["lidar"], "yields_to": {"tpo": [0, 0, 0]}}}})

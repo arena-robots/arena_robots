@@ -19,6 +19,7 @@
       <xacro:property name="node_namespace" value="${node_name}"/>
     </xacro:if>
 
+    <xacro:property name="seat_z" value="0.0182"/>
     <joint name="${frame_prefix}base_joint" type="fixed">
       <xacro:insert_block name="origin" />
       <parent link="${parent}"/>
@@ -27,13 +28,13 @@
 
     <link name="${frame_prefix}base_link">
       <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <origin xyz="0 0 ${seat_z}" rpy="0 0 0"/>
         <geometry>
           <mesh filename="package://arena_robots/components/lidar/robosense_helios_16p/meshes/helios_16p.stl"/>
         </geometry>
       </collision>
       <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <origin xyz="0 0 ${seat_z}" rpy="0 0 0"/>
         <geometry>
           <mesh filename="package://arena_robots/components/lidar/robosense_helios_16p/meshes/helios_16p.stl"/>
         </geometry>
@@ -43,7 +44,7 @@
       </visual>
       <inertial>
         <mass value="0.840" />
-        <origin xyz="0 0 0.04135" />
+        <origin xyz="0 0 ${0.04135 + seat_z}" />
 		<xacro:solid_cuboid_inertia m="0.840" w="0.109" h="0.109" d="0.0827" />
       </inertial>
     </link>
@@ -51,7 +52,7 @@
     <joint name="${frame_prefix}joint" type="fixed">
       <parent link="${frame_prefix}base_link"/>
       <child link="${frame_prefix}link"/>
-      <origin xyz="0.0 0 0.0635" rpy="0 0 0"/>
+      <origin xyz="0.0 0 ${0.0635 + seat_z}" rpy="0 0 0"/>
     </joint>
 
     <link name="${frame_prefix}link"/>

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 import struct
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -86,8 +87,9 @@ _STRIP = [[(0.0, -0.1, 0.0), (0.5, -0.1, 0.0), (0.5, 0.1, 0.0)], [(0.0, -0.1, 0.
 
 
 def test_jackal_joint_limits_cover_every_joint_and_leave_wheel_velocity_open() -> None:
-    limits = joint_limits(_golden("jackal"))
-    assert len(limits) == 13
+    urdf = _golden("jackal")
+    limits = joint_limits(urdf)
+    assert set(limits) == {joint.get("name") for joint in ET.fromstring(urdf).findall("joint")}
     assert limits["front_left_wheel_joint"].velocity is None
     assert limits["base_link_joint"].effort is None
 

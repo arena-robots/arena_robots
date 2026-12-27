@@ -50,6 +50,8 @@ class Mount:
     frame: str | None = None
     """Identity stem substituted for ${mount} at render (frame+joint+sensor frame_id);
     None -> falls back to name. Decouples addressing (name) from the sim2real contract."""
+    yields_to: dict[str, tuple[float, float, float]] = attrs.field(factory=dict)
+    """The xyz this mount moves to while the named mount holds a part, first filled one wins."""
 
     @property
     def chained_parent(self) -> tuple[str, str] | None:
@@ -181,8 +183,13 @@ class AssemblySpec:
                 rpy=(float(rpy[0]), float(rpy[1]), float(rpy[2])),
                 accepts=tuple(str(a) for a in m.get('accepts', [])),
                 frame=str(frame_raw) if frame_raw is not None else None,
+                yields_to={str(other): (float(p[0]), float(p[1]), float(p[2])) for other, p in m.get('yields_to', {}).items()},
             )
         _validate_mount_dag(mounts)
+        for mount in mounts.values():
+            unknown = sorted(set(mount.yields_to) - set(mounts))
+            if unknown:
+                raise AssemblyError(f"mount '{mount.name}' yields_to unknown mounts {unknown}; declared mounts: {sorted(mounts)}")
 
         defaults: dict[str, list[DefaultPart]] = {}
         for t, entries in data.get('defaults', {}).items():
@@ -519,6 +526,11 @@ def resolve(
             ref_mount, _frame = chained
             if ref_mount not in placed_mounts:
                 raise AssemblyError(f"'{p.mount.name}' requires '{ref_mount}'")
+
+    for p in placements:
+        moved = next((xyz for other, xyz in p.mount.yields_to.items() if other in placed_mounts), None)
+        if moved is not None:
+            p.mount = attrs.evolve(p.mount, xyz=moved)
 
     return ResolvedAssembly(placements=placements, warnings=warnings)
 
