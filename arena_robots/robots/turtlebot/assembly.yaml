@@ -2,7 +2,7 @@ prefix: ""
 mounts:
   rplidar:
     parent: shell_link
-    xyz: [-0.04, 0.0, 0.098715]
+    xyz: [-0.04, 0.0, 0.052575]
     rpy: [0, 0, 1.5707963267948966]
     accepts: [lidar]
   front:

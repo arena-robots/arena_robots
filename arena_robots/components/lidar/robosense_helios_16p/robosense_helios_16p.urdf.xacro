@@ -19,7 +19,7 @@
       <xacro:property name="node_namespace" value="${node_name}"/>
     </xacro:if>
 
-    <xacro:property name="seat_z" value="0.0182"/>
+    <xacro:property name="seat_z" value="-0.001"/>
     <joint name="${frame_prefix}base_joint" type="fixed">
       <xacro:insert_block name="origin" />
       <parent link="${parent}"/>

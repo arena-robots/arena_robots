@@ -894,7 +894,7 @@
   </gazebo>
   <link name="lidar_base"/>
   <joint name="lidar_base_joint" type="fixed">
-    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.071"/>
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.057"/>
     <parent link="trunk"/>
     <child link="lidar_base"/>
   </joint>
