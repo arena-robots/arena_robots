@@ -8245,25 +8245,25 @@ jackal:
       - 0.0
       mass: 0.001
     lidar_link:
+      mass: 0.0
+    lidar_link_base:
       collision:
-      - cylinder 0.05 0.1
+      - cylinder 0.05 0.085
       com:
       - 0.0
       - 0.0
-      - -0.142
+      - 0.0425
       - 0.0
       - 0.0
       - 0.0
       inertia:
-      - 0.000146
-      - 0.000146
+      - 0.000123
+      - 0.000123
       - 0.000125
       - 0.0
       - 0.0
       - 0.0
       mass: 0.1
-    lidar_link_base:
-      mass: 0.0
     mid_mount:
       mass: 0.0
     navsat_link:

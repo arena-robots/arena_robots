@@ -6,29 +6,29 @@
   <xacro:arg name="sim_path" default=""/>
 
   <xacro:macro name="jackal_lidar_mount" params="parent_link *origin frame:=lidar_link joint_name:=lidar_joint">
-    <xacro:property name="body_z" value="-0.142"/>
     <xacro:property name="scan_z" value="0.100"/>
-    <link name="${frame}_base"/>
-    <link name="${frame}">
+    <xacro:property name="housing_h" value="0.085"/>
+    <link name="${frame}_base">
       <inertial>
-        <origin xyz="0 0 ${body_z}" rpy="0 0 0"/>
+        <origin xyz="0 0 ${housing_h / 2}" rpy="0 0 0"/>
         <mass value="0.1"/>
-        <inertia ixx="0.000145833" ixy="0" ixz="0" iyy="0.000145833" iyz="0" izz="0.000125"/>
+        <inertia ixx="${0.1 * (3 * 0.05 * 0.05 + housing_h * housing_h) / 12}" ixy="0" ixz="0" iyy="${0.1 * (3 * 0.05 * 0.05 + housing_h * housing_h) / 12}" iyz="0" izz="0.000125"/>
       </inertial>
       <visual>
-        <origin xyz="0 0 ${body_z}" rpy="0 0 0"/>
+        <origin xyz="0 0 ${housing_h / 2}" rpy="0 0 0"/>
         <geometry>
-          <cylinder radius="0.05" length="0.1"/>
+          <cylinder radius="0.05" length="${housing_h}"/>
         </geometry>
         <material name="black"/>
       </visual>
       <collision>
-        <origin xyz="0 0 ${body_z}" rpy="0 0 0"/>
+        <origin xyz="0 0 ${housing_h / 2}" rpy="0 0 0"/>
         <geometry>
-          <cylinder radius="0.05" length="0.1"/>
+          <cylinder radius="0.05" length="${housing_h}"/>
         </geometry>
       </collision>
     </link>
+    <link name="${frame}"/>
 
     <joint name="${joint_name}_base" type="fixed">
       <xacro:insert_block name="origin"/>

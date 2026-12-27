@@ -278,27 +278,27 @@
   <frame attached_to="chassis_link" name="lidar_frame">
     <pose>0.0 0.0 0.284 0 0 0</pose>
   </frame>
-  <link name="lidar_link_base"/>
-  <link name="lidar_link">
+  <link name="lidar_link_base">
     <inertial>
-      <origin rpy="0 0 0" xyz="0 0 -0.142"/>
+      <origin rpy="0 0 0" xyz="0 0 0.0425"/>
       <mass value="0.1"/>
-      <inertia ixx="0.000145833" ixy="0" ixz="0" iyy="0.000145833" iyz="0" izz="0.000125"/>
+      <inertia ixx="0.00012270833333333337" ixy="0" ixz="0" iyy="0.00012270833333333337" iyz="0" izz="0.000125"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="0 0 -0.142"/>
+      <origin rpy="0 0 0" xyz="0 0 0.0425"/>
       <geometry>
-        <cylinder length="0.1" radius="0.05"/>
+        <cylinder length="0.085" radius="0.05"/>
       </geometry>
       <material name="black"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.142"/>
+      <origin rpy="0 0 0" xyz="0 0 0.0425"/>
       <geometry>
-        <cylinder length="0.1" radius="0.05"/>
+        <cylinder length="0.085" radius="0.05"/>
       </geometry>
     </collision>
   </link>
+  <link name="lidar_link"/>
   <!-- Fixed joint to attach the LiDAR to the chassis -->
   <joint name="lidar_joint_base" type="fixed">
     <parent link="chassis_link"/>
