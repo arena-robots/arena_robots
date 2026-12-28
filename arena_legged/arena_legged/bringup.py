@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from arena_rclpy_mixins.launch_argument import LaunchArgument
@@ -25,6 +26,24 @@ def policy_command_limits(robot: str, policy: str) -> list[float]:
     if limits is None:
         return []
     return [bound for axis in ("linear", "lateral", "angular") for bound in ((limits.velocity[axis].min, limits.velocity[axis].max) if axis in limits.velocity else (0.0, 0.0))]
+
+
+def policy_command_accelerations(robot: str, policy: str) -> list[float]:
+    """Linear, lateral and angular acceleration limits of `robot` under the policy variant `policy` (the assembly default when empty), infinite for an axis without one, empty without limits."""
+    view = RobotIdentifier(robot).resolve_sync()
+    (cfg,) = Config.parse({"robot": robot, **({"policy": policy} if policy else {})})
+    limits = InstanceRequest.of(view, cfg).caps_of(view).mobile.limits
+    if limits is None:
+        return []
+    return [float(limits.acceleration.get(axis, math.inf)) for axis in ("linear", "lateral", "angular")]
+
+
+def fall_tilt(robot: str) -> list[float]:
+    """Roll and pitch limits of the fall cap of `robot`, empty for a base that cannot fall."""
+    view = RobotIdentifier(robot).resolve_sync()
+    (cfg,) = Config.parse({"robot": robot})
+    fall = InstanceRequest.of(view, cfg).caps_of(view).mobile.fall
+    return [] if fall is None else [fall.max_roll, fall.max_pitch]
 
 
 def _policy_runner(context: LaunchContext, robot: str, use_sim_time: bool) -> Node:
@@ -62,6 +81,8 @@ def _policy_runner(context: LaunchContext, robot: str, use_sim_time: bool) -> No
                 "joint_commands_topic": f"{POLICY_CONTROLLER}/commands",
                 "sim_tick_s": sim_tick_s,
                 "cmd_vel_limits": policy_command_limits(robot, policy_name),
+                **({"cmd_vel_accelerations": accelerations} if (accelerations := policy_command_accelerations(robot, policy_name)) else {}),
+                **({"fall_tilt": tilt} if (tilt := fall_tilt(robot)) else {}),
             }
         ],
     )

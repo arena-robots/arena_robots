@@ -28,6 +28,8 @@ whose bringup passes true.
 | `reset_end_topic` | `""` | Episode reset end, empty is `<env>/reset_end` |
 | `cmd_vel_timeout_s` | `0.5` | Sim seconds after the last `cmd_vel` at which the command drops to zero |
 | `cmd_vel_limits` | `[]` | Range the command is clipped to: linear, lateral and angular min and max (6 values), unclipped when empty |
+| `cmd_vel_accelerations` | `[]` | Linear, lateral and angular acceleration the applied command moves at towards the wanted one (3 values), unlimited when empty |
+| `fall_tilt` | `[]` | Roll and pitch in rad past which the base has fallen (2 values), never when empty |
 
 Topics are relative to the robot namespace. `<env>` is the namespace above the
 robot's, without a trailing `/arena_env_node`.
@@ -38,6 +40,7 @@ robot's, without a trailing `/arena_env_node`.
 | `imu_topic` | `sensor_msgs/Imu` | in |
 | `cmd_vel` | `geometry_msgs/Twist` | in, `linear.x`, `linear.y` and `angular.z` are the command |
 | `reset_start_topic`, `reset_end_topic` | `std_msgs/Empty` | in |
+| `teleport` | `std_msgs/Header` | in, the sim time of a jump of the robot |
 | `joint_commands_topic` | `std_msgs/Float64MultiArray` | out, targets in the order of the contract's `joint_names` |
 | `legged/action` | `sensor_msgs/JointState` | out, the same targets by name, stamped with the IMU sample they answer |
 | `legged/missed_deadlines` | `std_msgs/UInt64` | out, on change and every wall second |
@@ -53,9 +56,16 @@ whose inference took longer than `control_dt_s` of wall time.
 Once a matching joint state and IMU pair has arrived, the runner registers `legged/action`
 as a hard lockstep channel named `legged_action` at period `control_dt_s` with the
 arena_runtime lockstep register service. Until then it warns every 10 s naming both input
-topics. `reset_start` sends the contract's `default_angles` to `joint_commands_topic`,
-resets the backend and drops every sample stamped before the reset. `reset_end` steps on
-the newest pair stamped after the reset began, else holds the `default_angles`. A backward jump of the sim clock resets the backend. A
+topics. The bringup fills `cmd_vel_limits` and `cmd_vel_accelerations` from the
+caps' `mobile.limits` and `fall_tilt` from `mobile.fall`, and the applied command moves
+towards the wanted one at most at those accelerations on every step, a zero included.
+`reset_start` drops every sample stamped before the reset and commands zero until
+`reset_end`, while the policy keeps balancing. During the reset, samples from a `teleport`
+stamp on and samples of a base past `fall_tilt` hold the `default_angles` until
+`reset_end`. Outside a reset a `teleport` resets the backend and the applied command.
+`reset_end` resets the backend and the applied command, then steps on the newest pair
+stamped after the reset began, else holds the `default_angles`. A backward jump of the sim
+clock resets the backend. A
 backend failure, a wrong target set or a non-finite target is fatal, and after one the
 node deregisters its lockstep channel as it shuts down.
 

@@ -25,6 +25,18 @@ class PolicyRunnerParams(ParamGroup):
         "Command range the velocity command is clipped to: linear min and max, lateral min and max, angular min and max. Unclipped when empty.",
         type_=Parameter.Type.DOUBLE_ARRAY,
     )
+    CMD_VEL_ACCELERATIONS = Param[list[float]](
+        "cmd_vel_accelerations",
+        [],
+        "Linear, lateral and angular acceleration limits the applied velocity command moves at towards the wanted one. Unlimited when empty.",
+        type_=Parameter.Type.DOUBLE_ARRAY,
+    )
+    FALL_TILT = Param[list[float]](
+        "fall_tilt",
+        [],
+        "Roll and pitch in rad beyond which the base has fallen and a reset holds the standing pose instead of stepping. Never when empty.",
+        type_=Parameter.Type.DOUBLE_ARRAY,
+    )
 
 
 class ScanProjectorParams(ParamGroup):
