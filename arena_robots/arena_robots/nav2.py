@@ -30,6 +30,7 @@ _TYPE_TO_NAV2: dict[str, str] = {
 _DEFAULT_LIDAR_RANGE = 10.0
 
 CLEARANCE_MARGIN = 0.25  # m
+OWN_MARGIN = 0.1  # m
 FALLBACK_LINEAR_VEL = 0.5  # m/s
 FALLBACK_ANGULAR_VEL = 1.5  # rad/s
 FALLBACK_LINEAR_ACC = 2.5  # m/s^2
@@ -115,6 +116,14 @@ def compile_sensors_to_nav2(
 
 def _type_str(spec: SensorSpec) -> str:
     return spec.type.value if isinstance(spec.type, SensorType) else str(spec.type)
+
+
+def _skip_own_parts(sources: dict[str, dict[str, typing.Any]], sensors: list[SensorSpec], geometry: typing.Mapping[str, SensorGeometry]) -> None:
+    """Start marking and clearing past the robot's own parts for every costmap source that sees them."""
+    for spec in sensors:
+        shape = geometry.get(spec.sensor or spec.name)
+        if spec.name in sources and shape is not None and shape.own_reach > 0.0:
+            sources[spec.name].update(obstacle_min_range=shape.own_reach + OWN_MARGIN, raytrace_min_range=shape.own_reach + OWN_MARGIN)
 
 
 def split_planar_sensors(
@@ -220,13 +229,17 @@ def compile_sensors_to_collision_monitor(
     Unlike costmap observation sources (`data_type: LaserScan|PointCloud2`), collision
     monitor sources declare `type: scan|pointcloud` and fall back to scan when the key
     is missing, silently subscribing pointcloud topics with the wrong message type.
+    A lidar that sees its own robot is read from its cloud alone, past the robot's parts, since a scan source has no minimum range.
     """
     body_band = (floor_clearance - base_height, body_top + headroom) if body_top is not None and base_height > BASE_ABOVE_FLOOR else None
+    clouds = {spec.sensor for spec in sensors if _type_str(spec) == SensorType.POINTCLOUD.value}
     out: dict[str, dict[str, typing.Any]] = {}
     for spec in sensors:
-        type_str = spec.type.value if isinstance(spec.type, SensorType) else str(spec.type)
+        type_str = _type_str(spec)
+        shape = geometry.get(spec.sensor or spec.name)
         if type_str == SensorType.LASERSCAN.value:
-            out[spec.name] = {"type": "scan", "topic": spec.topic}
+            if shape is None or shape.own_reach == 0.0 or spec.sensor not in clouds:
+                out[spec.name] = {"type": "scan", "topic": spec.topic}
         elif type_str == SensorType.POINTCLOUD.value:
             low, high = body_band if body_band is not None and spec.bringup else (pointcloud_min_height, pointcloud_max_height)
             source: dict[str, typing.Any] = {
@@ -235,8 +248,9 @@ def compile_sensors_to_collision_monitor(
                 "min_height": low,
                 "max_height": high,
             }
-            shape = geometry.get(spec.sensor or spec.name)
-            if shape is not None and shape.min_range > 0.0:
+            if shape is not None and shape.own_reach > 0.0:
+                source["min_range"] = shape.own_reach + OWN_MARGIN
+            elif shape is not None and shape.min_range > 0.0:
                 source["min_range"] = shape.min_range + min_range_margin
             out[spec.name] = source
     return out
@@ -289,6 +303,7 @@ class SensorsDerivedYAML(YAMLFileSubstitution):
 
         planar, volumetric = split_planar_sensors(sensors, geometry)
         planar_sources = compile_sensors_to_nav2(planar, max_range=max_range)
+        _skip_own_parts(planar_sources, planar, geometry)
         frame_prefix = launch.utilities.perform_substitutions(context, self._frame_prefix)
         local = mobile.raw.get('nav2', {}).get('local_observation', {}) or {}
         local_heights = {key: float(local[key]) for key in ('min_obstacle_height', 'max_obstacle_height') if key in local}
@@ -321,6 +336,7 @@ class SensorsDerivedYAML(YAMLFileSubstitution):
             pointcloud_max_obstacle_height=g_max_height,
             extra_per_source={'observation_persistence': g_persistence},
         )
+        _skip_own_parts(global_sources, global_sensors, geometry)
 
         body_top = mobile.raw.get('body_top')
         collision_sources = compile_sensors_to_collision_monitor(sensors, geometry, base_height=float(mobile.raw.get('base_height', 0.0)), body_top=None if body_top is None else float(body_top))

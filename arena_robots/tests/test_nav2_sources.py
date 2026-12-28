@@ -108,6 +108,19 @@ def test_a_robot_collision_cloud_band_follows_its_standing_height_and_its_own_bo
         assert (source["min_height"], source["max_height"]) == pytest.approx(expected)
 
 
+@pytest.mark.requires_installed("rbsummit", "lidar/robosense_helios_16p")
+def test_the_collision_monitor_reads_a_lidar_that_sees_its_own_robot_past_the_robot():
+    pytest.importorskip("xacro")
+    derived = yaml.safe_load(Path(_derived_file("rbsummit")).read_text())
+    (name,) = derived["collision_sources"]
+    source = derived["collision_sources_dict"][name]
+    assert source["type"] == "pointcloud"
+    assert 0.4 < source["min_range"] < 0.5
+    for costmap in derived["observation_sources_dict_global"].values():
+        assert costmap["obstacle_min_range"] == costmap["raytrace_min_range"] == source["min_range"]
+    assert set(yaml.safe_load(Path(_derived_file("jackal")).read_text())["collision_sources"]) >= {"lidar"}
+
+
 def _stvl(specs: list[SensorSpec], geometry: dict[str, SensorGeometry], default_range: float) -> dict:
     planar, volumetric = split_planar_sensors(specs, geometry)
     assert planar == []

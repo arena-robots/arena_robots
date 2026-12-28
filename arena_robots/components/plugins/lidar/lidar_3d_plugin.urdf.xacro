@@ -95,7 +95,7 @@
           </lidar>
 
           <topic> ${node_namespace}/${node_name}/scan </topic>
-          <gz_frame_id> ${frame_link} </gz_frame_id>
+          <gz_frame_id>$(arg sim_path)/${frame_link}</gz_frame_id>
         </sensor>
       </gazebo>
     </xacro:if>

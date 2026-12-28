@@ -66,6 +66,9 @@ monitor to read: `collision_monitor` and `collision_detector` do not start, the
 `velocity_smoother` publishes straight to `cmd_vel_monitored` (`cmd_vel_sink` in
 `train_mode`), and the launch warns that Nav2 will not see or stop for obstacles,
 only what is on the map.
+A lidar that sees parts of its own robot (`own_arcs` in [`urdf_facts.py`](../../arena_robots/urdf_facts.py), today
+`rbsummit`) is read from 0.1 m past the farthest of them: by the global costmap, and by the collision monitor from its
+point cloud alone, since a scan source has no minimum range there.
 
 `twist_unstamper` and `clearance_speed_relay` run in the robot's
 [helper process](#the-helper-process), not in this file.

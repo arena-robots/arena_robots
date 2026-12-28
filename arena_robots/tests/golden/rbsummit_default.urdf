@@ -425,7 +425,7 @@
         </noise>
       </lidar>
       <topic> robot/top_lidar/scan </topic>
-      <gz_frame_id> robot_top_3d_laser_link </gz_frame_id>
+      <gz_frame_id>/robot_top_3d_laser_link</gz_frame_id>
     </sensor>
   </gazebo>
   <!-- source en.wikipedia.org/wiki/List_of_moments_of_inertia-->

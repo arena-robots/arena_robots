@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import logging
 import math
+import os
 import struct
+import tempfile
 import typing
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -587,14 +591,14 @@ def _dae_triangles(path: Path) -> np.ndarray:
     unit = next((float(e.get("meter", 1.0)) for e in root.iter() if _local_name(e.tag) == "unit"), 1.0)
     geometries = {}
     for geometry in (e for e in root.iter() if _local_name(e.tag) == "geometry"):
-        sources = {e.get("id"): np.array((next(a for a in e if _local_name(a.tag) == "float_array").text or "").split(), dtype=float).reshape(-1, 3) for e in geometry.iter() if _local_name(e.tag) == "source" and any(_local_name(a.tag) == "float_array" for a in e)}
+        sources = {e.get("id"): np.fromstring(next(a for a in e if _local_name(a.tag) == "float_array").text or "", dtype=float, sep=" ").reshape(-1, 3) for e in geometry.iter() if _local_name(e.tag) == "source" and any(_local_name(a.tag) == "float_array" for a in e)}
         vertices = {e.get("id"): sources[str(next(i for i in e if _local_name(i.tag) == "input" and i.get("semantic") == "POSITION").get("source")).lstrip("#")] for e in geometry.iter() if _local_name(e.tag) == "vertices"}
         tris = [np.zeros((0, 3, 3))]
         for prim in (e for e in geometry.iter() if _local_name(e.tag) in ("triangles", "polylist")):
             inputs = [i for i in prim if _local_name(i.tag) == "input"]
             stride = max(int(i.get("offset", 0)) for i in inputs) + 1
             vertex = next(i for i in inputs if i.get("semantic") == "VERTEX")
-            p = np.array((next(e for e in prim if _local_name(e.tag) == "p").text or "").split(), dtype=int)
+            p = np.fromstring(next(e for e in prim if _local_name(e.tag) == "p").text or "", dtype=int, sep=" ")
             positions = vertices[str(vertex.get("source")).lstrip("#")]
             index = p[int(vertex.get("offset", 0)) :: stride]
             tris.append(positions[index[: len(index) // 3 * 3]].reshape(-1, 3, 3))
@@ -677,7 +681,22 @@ def _fixed_links(root: ET.Element, link: str) -> set[str]:
 
 @functools.lru_cache(maxsize=16)
 def own_arcs(urdf: str, link: str, resolver: Callable[[str], Path | None] = _default_resolver) -> tuple[tuple[float, float, float], ...]:
-    """Bearings (from, to) and distance of the visuals fixed to a scanner that it sees at its minimum range or beyond, in the frame of its `link`."""
+    """Bearings (from, to) and distance of the visuals fixed to a scanner that it sees at its minimum range or beyond, in the frame of its `link`, kept in the temp directory by content of the URDF and its meshes."""
+    key = hashlib.sha256(Path(__file__).read_bytes())
+    key.update(f"{link}\n{urdf}".encode())
+    for uri in sorted({str(mesh.get("filename")) for mesh in ET.fromstring(urdf).findall("link/visual/geometry/mesh")}):
+        path = resolver(uri)
+        key.update(hashlib.sha256(path.read_bytes() if path is not None and path.is_file() else b"").digest())
+    kept = Path(tempfile.gettempdir()) / "arena_robots" / f"arcs_{key.hexdigest()}.json"
+    if not kept.is_file():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        staging = kept.with_suffix(f".{os.getpid()}.tmp")
+        staging.write_text(json.dumps(_own_arcs(urdf, link, resolver)))
+        staging.replace(kept)
+    return tuple((start, stop, distance) for start, stop, distance in json.loads(kept.read_text()))
+
+
+def _own_arcs(urdf: str, link: str, resolver: Callable[[str], Path | None]) -> tuple[tuple[float, float, float], ...]:
     root = ET.fromstring(urdf)
     scan = next((block for _, block in _lidars(root, link)), None)
     if scan is None:
