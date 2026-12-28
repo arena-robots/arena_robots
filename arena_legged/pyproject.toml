@@ -5,7 +5,7 @@ dependencies = [
     "numpy",
     "onnxruntime>=1.26.0",
     "pyyaml",
-    "torch",
+    "torch~=2.15.0",
 ]
 dynamic = ["description", "license", "maintainers", "scripts"]
 

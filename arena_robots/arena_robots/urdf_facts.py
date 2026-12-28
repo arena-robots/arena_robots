@@ -542,7 +542,7 @@ def _dae_placements(node: ET.Element, pose: np.ndarray, nodes: Mapping[str | Non
 
 def _dae_geometry(geometry: ET.Element) -> np.ndarray:
     sources = {element.get("id"): element for element in geometry.iter() if _local_name(element.tag) == "source"}
-    points = [np.zeros((0, 3))]
+    points: list[np.ndarray] = [np.zeros((0, 3))]
     for vertices in (element for element in geometry.iter() if _local_name(element.tag) == "vertices"):
         for entry in (element for element in vertices if _local_name(element.tag) == "input" and element.get("semantic") == "POSITION"):
             source = sources.get(str(entry.get("source")).lstrip("#"))
@@ -593,7 +593,7 @@ def _dae_triangles(path: Path) -> np.ndarray:
     for geometry in (e for e in root.iter() if _local_name(e.tag) == "geometry"):
         sources = {e.get("id"): np.fromstring(next(a for a in e if _local_name(a.tag) == "float_array").text or "", dtype=float, sep=" ").reshape(-1, 3) for e in geometry.iter() if _local_name(e.tag) == "source" and any(_local_name(a.tag) == "float_array" for a in e)}
         vertices = {e.get("id"): sources[str(next(i for i in e if _local_name(i.tag) == "input" and i.get("semantic") == "POSITION").get("source")).lstrip("#")] for e in geometry.iter() if _local_name(e.tag) == "vertices"}
-        tris = [np.zeros((0, 3, 3))]
+        tris: list[np.ndarray] = [np.zeros((0, 3, 3))]
         for prim in (e for e in geometry.iter() if _local_name(e.tag) in ("triangles", "polylist")):
             inputs = [i for i in prim if _local_name(i.tag) == "input"]
             stride = max(int(i.get("offset", 0)) for i in inputs) + 1
