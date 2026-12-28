@@ -895,7 +895,7 @@
   </gazebo>
   <!-- camera body, with origin at bottom screw mount -->
   <joint name="robot_rear_rgbd_camera_joint" type="fixed">
-    <origin rpy="0.0 0.0 -3.141592653589793" xyz="-0.503 0.0 0.29"/>
+    <origin rpy="0.0 0.0 -3.141592653589793" xyz="-0.515 0.0 0.29"/>
     <parent link="robot_base_link"/>
     <child link="robot_rear_rgbd_camera_bottom_screw_frame"/>
   </joint>
