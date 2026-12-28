@@ -63,6 +63,11 @@ Velocity commands run through a chain of stamped topics inside nav2
 `cmd_vel` stays the robot's public `Twist` topic. In `train_mode` the
 `collision_monitor` output goes to `cmd_vel_sink` and no `twist_unstamper`
 runs, so the RL agent's `cmd_vel` is the only command.
+A robot without a lidar or other ranging sensor has nothing for the collision
+monitor to read: `collision_monitor` and `collision_detector` do not start, the
+`velocity_smoother` publishes straight to `cmd_vel_monitored` (`cmd_vel_sink` in
+`train_mode`), and the launch warns that Nav2 will not see or stop for obstacles,
+only what is on the map.
 
 `twist_unstamper` and `clearance_speed_relay` run in the robot's
 [helper process](#the-helper-process), not in this file.

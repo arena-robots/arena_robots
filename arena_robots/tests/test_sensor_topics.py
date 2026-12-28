@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from arena_robots.Sensor import BRIDGE_TYPES, SensorSpec, bridge_rows, simulated, topic_elements
+from arena_robots.Sensor import BRIDGE_TYPES, SensorSpec, bridge_rows, resolve_topic, simulated, topic_elements
 
 
 def _spec(name: str, type_: str, topic: str, sensor: str | None) -> SensorSpec:
@@ -189,3 +189,20 @@ class TestBringupOutputs:
         with_scan = [_BRINGUP_SCAN, _IMU]
         assert topic_elements(with_scan, "") == topic_elements([_IMU], "")
         assert bridge_rows(with_scan, "") == bridge_rows([_IMU], "")
+
+    def test_a_lidar_left_with_its_cloud_patches_and_bridges_the_cloud(self):
+        sensors = [_BRINGUP_SCAN, _CLOUD]
+        assert topic_elements(sensors, "/model/r") == [("lidar", "topic", "/model/r/lidar")]
+        assert bridge_rows(sensors, "/model/r") == [("/model/r/lidar/points", "lidar/points", *BRIDGE_TYPES["pointcloud"])]
+
+
+@pytest.mark.parametrize("robot_name", ["g1", "h1", "h1_2"])
+def test_a_humanoid_lidar_is_patched_and_its_cloud_bridged(robot_name: str):
+    from arena_robots.Robot import RobotIdentifier
+
+    sensors = RobotIdentifier(robot_name).resolve_sync().effective_sensors({})
+    by_bringup = {s.sensor for s in sensors if s.bringup}
+    cloud = next(s for s in sensors if s.type == "pointcloud" and not s.bringup and s.sensor in by_bringup)
+    anchor = resolve_topic(cloud).removesuffix("/points")
+    assert (cloud.sensor, "topic", f"/model/r/{anchor}") in topic_elements(sensors, "/model/r")
+    assert any(row[0] == f"/model/r/{anchor}/points" for row in bridge_rows(sensors, "/model/r"))
