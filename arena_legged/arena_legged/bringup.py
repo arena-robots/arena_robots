@@ -67,13 +67,31 @@ def _policy_runner(context: LaunchContext, robot: str, use_sim_time: bool) -> No
     )
 
 
+def self_footprint(robot: str) -> list[float]:
+    """The padded footprint of `robot` flattened to x0, y0, x1, y1, ..., empty without a footprint."""
+    view = RobotIdentifier(robot).resolve_sync()
+    (cfg,) = Config.parse({"robot": robot})
+    polygon = InstanceRequest.of(view, cfg).caps_of(view).mobile.padded_footprint
+    return [] if polygon is None else [float(c) for point in polygon for c in point]
+
+
+def self_extent(robot: str) -> list[float]:
+    """Lowest and highest z of the body of `robot` in its base frame, empty when unknown."""
+    view = RobotIdentifier(robot).resolve_sync()
+    (cfg,) = Config.parse({"robot": robot})
+    extent = InstanceRequest.of(view, cfg).caps_of(view).body.extent
+    return [] if extent is None else [float(z) for z in extent]
+
+
 def scan_projector_parameters(robot: str, *, base_frame: str, odom_frame: str, use_sim_time: bool) -> dict[str, object]:
-    """The scan_projector parameters of the robot named ``robot`` in the given instance frames."""
+    """The scan_projector parameters of the robot named ``robot`` in the given instance frames, an empty self polygon left to the node's default."""
+    body = {"self_footprint": self_footprint(robot), "self_extent": self_extent(robot)}
     return {
         "use_sim_time": use_sim_time,
         "base_frame": base_frame,
         "odom_frame": odom_frame,
         "default_base_height": RobotIdentifier(robot).resolve_sync().model_params.z_offset,
+        **{name: value for name, value in body.items() if value},
     }
 
 

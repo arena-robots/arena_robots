@@ -41,6 +41,10 @@ controller: a config sets it in a `PathHandler:` block next to `FollowPath:`
 (`prune_distance`, 2.0 m when unset, and `max_robot_pose_search_dist`). The controllers
 take their transform tolerance from the local costmap.
 
+`dwb` drops every path on which the robot's footprint meets an obstacle or unknown space
+(`ObstacleFootprint`). Its obstacle score comes from the cost at the robot's center alone
+(`BaseObstacle`).
+
 ### `controller.launch.py` (optional side-car)
 
 If a controller needs extra nodes alongside `controller_server` (a message bridge, a

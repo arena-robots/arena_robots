@@ -21,7 +21,7 @@ _FULL_TURN = 2.0 * math.pi
 
 @attrs.define(frozen=True)
 class SensorGeometry:
-    """Field of view (rad) and range (m) of one ranging sensor in its x-forward frame."""
+    """Field of view (rad), range (m) and distance of the farthest own robot part (m, 0 without one) of one ranging sensor in its x-forward frame."""
 
     kind: typing.Literal["lidar", "camera"]
     horizontal_fov: float
@@ -31,6 +31,7 @@ class SensorGeometry:
     max_range: float
     samples: int = 0
     update_rate: float = 0.0
+    own_reach: float = 0.0
 
     @property
     def planar(self) -> bool:

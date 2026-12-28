@@ -47,6 +47,20 @@ def simulated(sensors: Sequence[SensorSpec]) -> list[SensorSpec]:
     return [spec for spec in sensors if not spec.bringup]
 
 
+def navigated(sensors: Sequence[SensorSpec]) -> list[SensorSpec]:
+    """The outputs navigation reads: a simulator output replaced, under its own name, by the bringup output of the same sensor and type."""
+    processed: dict[tuple[str | None, str], SensorSpec] = {(spec.sensor, str(spec.type)): spec for spec in sensors if spec.bringup and spec.sensor is not None}
+    replaced = {(spec.sensor, str(spec.type)) for spec in simulated(sensors)} & processed.keys()
+    out: list[SensorSpec] = []
+    for spec in sensors:
+        key = (spec.sensor, str(spec.type))
+        if not spec.bringup and key in replaced:
+            out.append(attrs.evolve(processed[key], name=spec.name))
+        elif not (spec.bringup and key in replaced):
+            out.append(spec)
+    return out
+
+
 _NAMESPACE_PLACEHOLDER = '${namespace}'
 
 # ros/gz message types for the gz_ros_bridge, keyed by SensorSpec type. Direction is always gz->ros.

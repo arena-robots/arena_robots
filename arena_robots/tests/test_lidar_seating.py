@@ -11,7 +11,7 @@ from arena_robots.assembly import resolve
 from arena_robots.request import InstanceRequest
 from arena_robots.Robot import RobotIdentifier
 from arena_robots.SetupFile import Config
-from arena_robots.urdf_facts import _dae_placements, _local_name
+from arena_robots.urdf_facts import _box_triangles, _cylinder_triangles, _mesh_triangles
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 ROBOT_NAMES = sorted(p.name.removesuffix("_default.urdf") for p in GOLDEN_DIR.glob("*_default.urdf"))
@@ -39,59 +39,6 @@ def _pose(origin: ET.Element | None) -> np.ndarray:
     return pose
 
 
-def _dae_triangles(path: Path) -> np.ndarray:
-    root = ET.parse(path).getroot()
-    unit = next((float(e.get("meter", 1.0)) for e in root.iter() if _local_name(e.tag) == "unit"), 1.0)
-    geometries = {}
-    for geometry in (e for e in root.iter() if _local_name(e.tag) == "geometry"):
-        sources = {e.get("id"): np.array((next(a for a in e if _local_name(a.tag) == "float_array").text or "").split(), dtype=float).reshape(-1, 3) for e in geometry.iter() if _local_name(e.tag) == "source" and any(_local_name(a.tag) == "float_array" for a in e)}
-        vertices = {e.get("id"): sources[next(i for i in e if _local_name(i.tag) == "input" and i.get("semantic") == "POSITION").get("source").lstrip("#")] for e in geometry.iter() if _local_name(e.tag) == "vertices"}
-        tris = [np.zeros((0, 3, 3))]
-        for prim in (e for e in geometry.iter() if _local_name(e.tag) in ("triangles", "polylist")):
-            inputs = [i for i in prim if _local_name(i.tag) == "input"]
-            stride = max(int(i.get("offset", 0)) for i in inputs) + 1
-            vertex = next(i for i in inputs if i.get("semantic") == "VERTEX")
-            p = np.array((next(e for e in prim if _local_name(e.tag) == "p").text or "").split(), dtype=int)
-            positions = vertices[vertex.get("source").lstrip("#")]
-            index = p[int(vertex.get("offset", 0)) :: stride]
-            tris.append(positions[index[: len(index) // 3 * 3]].reshape(-1, 3, 3))
-        geometries[str(geometry.get("id"))] = np.concatenate(tris)
-    nodes = {e.get("id"): e for e in root.iter() if _local_name(e.tag) == "node"}
-    shown = {str(e.get("url")).lstrip("#") for e in root.iter() if _local_name(e.tag) == "instance_visual_scene"}
-    scenes = [e for e in root.iter() if _local_name(e.tag) == "visual_scene" and str(e.get("id")) in shown]
-    placements = [placement for scene in scenes for placement in _dae_placements(scene, np.eye(4), nodes)] or [(name, np.eye(4)) for name in geometries]
-    return np.concatenate([np.zeros((0, 3, 3)), *(geometries[name] @ pose[:3, :3].T + pose[:3, 3] for name, pose in placements if name in geometries)]) * unit
-
-
-def _mesh_triangles(path: Path) -> np.ndarray:
-    if path.suffix.lower() == ".dae":
-        return _dae_triangles(path)
-    data = path.read_bytes()
-    count = int.from_bytes(data[80:84], "little") if len(data) >= 84 else -1
-    if len(data) == 84 + 50 * count:
-        raw = np.frombuffer(data, dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), count=count, offset=84)
-        return raw["v"].astype(float)
-    points = [[float(t) for t in line.split()[1:4]] for line in data.decode("ascii").splitlines() if line.strip().startswith("vertex")]
-    return np.array(points, dtype=float).reshape(-1, 3, 3)
-
-
-def _box(size: list[float]) -> np.ndarray:
-    x, y, z = (s / 2 for s in size)
-    c = np.array([[sx * x, sy * y, sz * z] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
-    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
-    return c[np.array(faces)]
-
-
-def _cylinder(radius: float, length: float) -> np.ndarray:
-    a = np.linspace(0, 2 * math.pi, 49)
-    ring = np.stack([np.cos(a) * radius, np.sin(a) * radius, np.zeros_like(a)], axis=1)
-    lo, hi = ring - [0, 0, length / 2], ring + [0, 0, length / 2]
-    center = np.array([0.0, 0.0, length / 2])
-    side = [np.stack([lo[:-1], lo[1:], hi[1:]], 1), np.stack([lo[:-1], hi[1:], hi[:-1]], 1)]
-    caps = [np.stack([np.tile(-center, (48, 1)), lo[1:], lo[:-1]], 1), np.stack([np.tile(center, (48, 1)), hi[:-1], hi[1:]], 1)]
-    return np.concatenate(side + caps)
-
-
 def _link_triangles(path: str) -> dict[str, np.ndarray]:
     root = ET.parse(path).getroot()
     joints = {j.find("child").get("link"): (j.find("parent").get("link"), _pose(j.find("origin"))) for j in root.findall("joint")}
@@ -111,9 +58,9 @@ def _link_triangles(path: str) -> dict[str, np.ndarray]:
             if mesh is not None:
                 t = _mesh_triangles(Path(mesh.get("filename").removeprefix("file://"))) * np.array([float(v) for v in (mesh.get("scale") or "1 1 1").split()])
             elif box is not None:
-                t = _box([float(v) for v in box.get("size").split()])
+                t = _box_triangles([float(v) for v in box.get("size").split()])
             elif cylinder is not None:
-                t = _cylinder(float(cylinder.get("radius")), float(cylinder.get("length")))
+                t = _cylinder_triangles(float(cylinder.get("radius")), float(cylinder.get("length")))
             else:
                 continue
             placed = pose(name) @ _pose(visual.find("origin"))

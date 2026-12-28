@@ -22,8 +22,8 @@ from launch import Action
 from arena_robots import urdf_facts
 from arena_robots.helpers import Helper
 from arena_robots.request import InstanceRequest
-from arena_robots.Sensor import SensorType
-from arena_robots.sensor_geometry import parse_sensor_geometry
+from arena_robots.Sensor import SensorType, navigated
+from arena_robots.sensor_geometry import SensorGeometry, parse_sensor_geometry
 from arena_robots.served_urdf import content_addressed
 from arena_robots.task_kinds import TaskKind
 
@@ -94,15 +94,25 @@ class Bringup(ABC):
     def _temp_yaml(self, stem: str, data: dict) -> str:
         return str(content_addressed(yaml.safe_dump(data).encode(), ".yaml", stem=f"{stem}_"))
 
+    def _with_own_reach(self, geometry: SensorGeometry, frame: str) -> SensorGeometry:
+        arcs = urdf_facts.own_arcs(self.caps.rendered_urdf(), frame) if geometry.kind == "lidar" else ()
+        return attrs.evolve(geometry, own_reach=max((distance for _, _, distance in arcs), default=0.0))
+
     def planner_launch_arguments(self) -> dict[str, str]:
         """`mobile_caps` (content-addressed temp file of the effective mobile cap with the laser block and wheelbase of the rendered URDF) and `sensors_json` (effective sensors with their geometry) for the nav2 launch files."""
         laser = self.caps.laser_block()
         geometry = parse_sensor_geometry(self.caps.rendered_urdf())
-        sensors = self.robot.effective_sensors(self.parts, frames=self.caps.frames or None)
+        sensors = navigated(self.robot.effective_sensors(self.parts, frames=self.caps.frames or None))
         controller = self.robot.drive_controller()
         wheelbase = None if controller is None else urdf_facts.wheelbase(self.caps.rendered_urdf(), controller[1], controller[2])
+        base_height = self.robot.model_params.z_offset
+        extent = self.caps.body.extent if base_height else None
+        heights = {} if not base_height else {"base_height": base_height, **({} if extent is None else {"body_top": extent[1]})}
         return {
-            "mobile_caps": self._temp_yaml("mobile_caps", {**self.caps.mobile.raw, **({} if laser is None else {"laser": laser}), **({} if wheelbase is None else {"wheelbase": wheelbase})}),
+            "mobile_caps": self._temp_yaml(
+                "mobile_caps",
+                {**self.caps.mobile.raw, **({} if laser is None else {"laser": laser}), **({} if wheelbase is None else {"wheelbase": wheelbase}), **heights},
+            ),
             "sensors_json": json.dumps(
                 [
                     {
@@ -111,7 +121,8 @@ class Bringup(ABC):
                         "topic": s.topic,
                         "frame": s.frame,
                         "sensor": s.sensor,
-                        "geometry": attrs.asdict(geometry[s.sensor]) if s.sensor in geometry else None,
+                        "bringup": s.bringup,
+                        "geometry": attrs.asdict(self._with_own_reach(geometry[s.sensor], s.frame)) if s.sensor in geometry else None,
                     }
                     for s in sensors
                 ]

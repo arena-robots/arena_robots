@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import attrs
 import pytest
-from arena_robots.Sensor import BRIDGE_TYPES, SensorSpec, bridge_rows, resolve_topic, simulated, topic_elements
+from arena_robots.Sensor import BRIDGE_TYPES, SensorSpec, bridge_rows, navigated, resolve_topic, simulated, topic_elements
 
 
 def _spec(name: str, type_: str, topic: str, sensor: str | None) -> SensorSpec:
@@ -190,6 +191,11 @@ class TestBringupOutputs:
         assert topic_elements(with_scan, "") == topic_elements([_IMU], "")
         assert bridge_rows(with_scan, "") == bridge_rows([_IMU], "")
 
+    def test_navigation_reads_a_bringup_output_in_place_of_the_simulator_output_of_its_type(self):
+        filtered = SensorSpec(name="lidar_points_filtered", type="pointcloud", topic="${namespace}/lidar/points_filtered", frame="lidar", sensor="lidar", bringup=True)
+        assert navigated([_BRINGUP_SCAN, _CLOUD, filtered, _IMU]) == [_BRINGUP_SCAN, attrs.evolve(filtered, name=_CLOUD.name), _IMU]
+        assert navigated([_BRINGUP_SCAN, _CLOUD, _IMU]) == [_BRINGUP_SCAN, _CLOUD, _IMU]
+
     def test_a_lidar_left_with_its_cloud_patches_and_bridges_the_cloud(self):
         sensors = [_BRINGUP_SCAN, _CLOUD]
         assert topic_elements(sensors, "/model/r") == [("lidar", "topic", "/model/r/lidar")]
@@ -206,3 +212,23 @@ def test_a_humanoid_lidar_is_patched_and_its_cloud_bridged(robot_name: str):
     anchor = resolve_topic(cloud).removesuffix("/points")
     assert (cloud.sensor, "topic", f"/model/r/{anchor}") in topic_elements(sensors, "/model/r")
     assert any(row[0] == f"/model/r/{anchor}/points" for row in bridge_rows(sensors, "/model/r"))
+
+
+@pytest.mark.parametrize("robot_name", ["g1", "h1", "h1_2"])
+def test_a_humanoid_navigates_on_its_filtered_cloud_while_the_raw_cloud_stays_bridged(robot_name: str):
+    from arena_robots.Robot import RobotIdentifier
+
+    sensors = RobotIdentifier(robot_name).resolve_sync().effective_sensors({})
+    raw = next(s for s in simulated(sensors) if s.type == "pointcloud" and s.sensor in {b.sensor for b in sensors if b.bringup})
+    nav_clouds = [s for s in navigated(sensors) if s.type == "pointcloud" and s.sensor == raw.sensor]
+    assert [(s.name, s.bringup) for s in nav_clouds] == [(raw.name, True)]
+    assert resolve_topic(nav_clouds[0]) != resolve_topic(raw)
+    assert any(row[1] == resolve_topic(raw) for row in bridge_rows(sensors, "/model/r"))
+
+
+@pytest.mark.parametrize("robot_name", ["jackal", "turtlebot"])
+def test_a_robot_without_bringup_outputs_navigates_on_every_sensor_output(robot_name: str):
+    from arena_robots.Robot import RobotIdentifier
+
+    sensors = RobotIdentifier(robot_name).resolve_sync().effective_sensors({})
+    assert navigated(sensors) == sensors

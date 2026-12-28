@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import logging
 import math
+import os
 import struct
+import tempfile
 import typing
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +27,8 @@ _LOGGER = logging.getLogger(__name__)
 _LIDAR_TYPES = frozenset({"gpu_lidar", "gpu_ray", "ray", "lidar"})
 _FULL_TURN = 2.0 * math.pi
 _ARC_SEGMENTS = 16
+_OWN_BINS = 1440
+_OWN_CHUNK = 256
 _VERTICAL = 0.9
 _TOLERANCE = 1e-3
 _DECIMALS = 6
@@ -129,9 +135,9 @@ def _text_float(element: ET.Element, path: str) -> float | None:
     return float(found.text)
 
 
-def laser_block(urdf: str, frame: str | None = None) -> dict[str, object] | None:
-    """The first ray or gpu_lidar sensor (on `frame` when given) as a `mobile.laser` mapping."""
-    for gazebo in ET.fromstring(urdf).iter("gazebo"):
+def _lidars(root: ET.Element, frame: str | None) -> Iterator[tuple[ET.Element, ET.Element]]:
+    """Every ray or gpu_lidar sensor (on `frame` when given) with its scan block."""
+    for gazebo in root.iter("gazebo"):
         for sensor in gazebo.findall("sensor"):
             if sensor.get("type") not in _LIDAR_TYPES:
                 continue
@@ -140,19 +146,24 @@ def laser_block(urdf: str, frame: str | None = None) -> dict[str, object] | None
             block = sensor.find("lidar")
             if block is None:
                 block = sensor.find("ray")
-            if block is None:
-                continue
-            low = _text_float(block, "scan/horizontal/min_angle")
-            high = _text_float(block, "scan/horizontal/max_angle")
-            samples = _text_float(block, "scan/horizontal/samples")
-            reach = _text_float(block, "range/max")
-            rate = _text_float(sensor, "update_rate")
-            if low is None or high is None or samples is None or reach is None or rate is None or samples < 2:
-                continue
-            count = int(samples)
-            span = high - low
-            increment = _FULL_TURN / count if abs(span - _FULL_TURN) < 1e-3 else span / (count - 1)
-            return {"angle": {"min": low, "max": high, "increment": increment}, "num_beams": count, "range": reach, "update_rate": rate}
+            if block is not None:
+                yield sensor, block
+
+
+def laser_block(urdf: str, frame: str | None = None) -> dict[str, object] | None:
+    """The first ray or gpu_lidar sensor (on `frame` when given) as a `mobile.laser` mapping."""
+    for sensor, block in _lidars(ET.fromstring(urdf), frame):
+        low = _text_float(block, "scan/horizontal/min_angle")
+        high = _text_float(block, "scan/horizontal/max_angle")
+        samples = _text_float(block, "scan/horizontal/samples")
+        reach = _text_float(block, "range/max")
+        rate = _text_float(sensor, "update_rate")
+        if low is None or high is None or samples is None or reach is None or rate is None or samples < 2:
+            continue
+        count = int(samples)
+        span = high - low
+        increment = _FULL_TURN / count if abs(span - _FULL_TURN) < 1e-3 else span / (count - 1)
+        return {"angle": {"min": low, "max": high, "increment": increment}, "num_beams": count, "range": reach, "update_rate": rate}
     return None
 
 
@@ -575,6 +586,167 @@ def _mesh_vertices(uri: str, resolver: Callable[[str], Path | None]) -> np.ndarr
     return vertices
 
 
+def _dae_triangles(path: Path) -> np.ndarray:
+    root = ET.parse(path).getroot()
+    unit = next((float(e.get("meter", 1.0)) for e in root.iter() if _local_name(e.tag) == "unit"), 1.0)
+    geometries = {}
+    for geometry in (e for e in root.iter() if _local_name(e.tag) == "geometry"):
+        sources = {e.get("id"): np.fromstring(next(a for a in e if _local_name(a.tag) == "float_array").text or "", dtype=float, sep=" ").reshape(-1, 3) for e in geometry.iter() if _local_name(e.tag) == "source" and any(_local_name(a.tag) == "float_array" for a in e)}
+        vertices = {e.get("id"): sources[str(next(i for i in e if _local_name(i.tag) == "input" and i.get("semantic") == "POSITION").get("source")).lstrip("#")] for e in geometry.iter() if _local_name(e.tag) == "vertices"}
+        tris = [np.zeros((0, 3, 3))]
+        for prim in (e for e in geometry.iter() if _local_name(e.tag) in ("triangles", "polylist")):
+            inputs = [i for i in prim if _local_name(i.tag) == "input"]
+            stride = max(int(i.get("offset", 0)) for i in inputs) + 1
+            vertex = next(i for i in inputs if i.get("semantic") == "VERTEX")
+            p = np.fromstring(next(e for e in prim if _local_name(e.tag) == "p").text or "", dtype=int, sep=" ")
+            positions = vertices[str(vertex.get("source")).lstrip("#")]
+            index = p[int(vertex.get("offset", 0)) :: stride]
+            tris.append(positions[index[: len(index) // 3 * 3]].reshape(-1, 3, 3))
+        geometries[str(geometry.get("id"))] = np.concatenate(tris)
+    nodes = {e.get("id"): e for e in root.iter() if _local_name(e.tag) == "node"}
+    shown = {str(e.get("url")).lstrip("#") for e in root.iter() if _local_name(e.tag) == "instance_visual_scene"}
+    scenes = [e for e in root.iter() if _local_name(e.tag) == "visual_scene" and str(e.get("id")) in shown]
+    placements = [placement for scene in scenes for placement in _dae_placements(scene, np.eye(4), nodes)] or [(name, np.eye(4)) for name in geometries]
+    return np.concatenate([np.zeros((0, 3, 3)), *(geometries[name] @ pose[:3, :3].T + pose[:3, 3] for name, pose in placements if name in geometries)]) * unit
+
+
+def _mesh_triangles(path: Path) -> np.ndarray:
+    if path.suffix.lower() == ".dae":
+        return _dae_triangles(path)
+    data = path.read_bytes()
+    count = int.from_bytes(data[80:84], "little") if len(data) >= 84 else -1
+    if len(data) == 84 + 50 * count:
+        raw = np.frombuffer(data, dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), count=count, offset=84)
+        return raw["v"].astype(float)
+    points = [[float(t) for t in line.split()[1:4]] for line in data.decode("ascii").splitlines() if line.strip().startswith("vertex")]
+    return np.array(points, dtype=float).reshape(-1, 3, 3)
+
+
+def _box_triangles(size: list[float]) -> np.ndarray:
+    x, y, z = (s / 2 for s in size)
+    c = np.array([[sx * x, sy * y, sz * z] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    return c[np.array(faces)]
+
+
+def _cylinder_triangles(radius: float, length: float) -> np.ndarray:
+    a = np.linspace(0, 2 * math.pi, 49)
+    ring = np.stack([np.cos(a) * radius, np.sin(a) * radius, np.zeros_like(a)], axis=1)
+    lo, hi = ring - [0, 0, length / 2], ring + [0, 0, length / 2]
+    center = np.array([0.0, 0.0, length / 2])
+    side = [np.stack([lo[:-1], lo[1:], hi[1:]], 1), np.stack([lo[:-1], hi[1:], hi[:-1]], 1)]
+    caps = [np.stack([np.tile(-center, (48, 1)), lo[1:], lo[:-1]], 1), np.stack([np.tile(center, (48, 1)), hi[:-1], hi[1:]], 1)]
+    return np.concatenate(side + caps)
+
+
+def _visual_mesh(mesh: ET.Element, resolver: Callable[[str], Path | None]) -> np.ndarray:
+    path = resolver(str(mesh.get("filename")))
+    if path is not None and path.is_file() and path.suffix.lower() in (".stl", ".dae"):
+        scale = np.array(_floats(mesh.get("scale"), 3, 1.0))
+        try:
+            return (_mesh_triangles(path) * scale)[:, :: 1 if scale.prod() > 0.0 else -1]
+        except (ValueError, KeyError, IndexError, StopIteration, AttributeError, ET.ParseError):
+            pass
+    _LOGGER.warning("visual mesh %s could not be read, skipped", mesh.get("filename"))
+    return np.zeros((0, 3, 3))
+
+
+def _visual_triangles(visual: ET.Element, resolver: Callable[[str], Path | None]) -> np.ndarray:
+    """Triangles of a box, cylinder or mesh visual in its link's frame, none for any other shape or an unreadable mesh."""
+    mesh, box, cylinder = (visual.find(f"geometry/{shape}") for shape in ("mesh", "box", "cylinder"))
+    if mesh is not None:
+        triangles = _visual_mesh(mesh, resolver)
+    elif box is not None:
+        triangles = _box_triangles(_floats(box.get("size"), 3))
+    elif cylinder is not None:
+        triangles = _cylinder_triangles(float(cylinder.get("radius", 0.0)), float(cylinder.get("length", 0.0)))
+    else:
+        return np.zeros((0, 3, 3))
+    pose = _transform(visual.find("origin"))
+    return triangles @ pose[:3, :3].T + pose[:3, 3]
+
+
+def _fixed_links(root: ET.Element, link: str) -> set[str]:
+    """`link` and every link that cannot move against it."""
+    pairs = [(parent, child) for parent, below in _joint_tree(root).items() for joint, child in below if joint.get("type") == "fixed"]
+    found, queue = {link}, [link]
+    while queue:
+        at = queue.pop()
+        for one, other in (*pairs, *((child, parent) for parent, child in pairs)):
+            if one == at and other not in found:
+                found.add(other)
+                queue.append(other)
+    return found
+
+
+@functools.lru_cache(maxsize=16)
+def own_arcs(urdf: str, link: str, resolver: Callable[[str], Path | None] = _default_resolver) -> tuple[tuple[float, float, float], ...]:
+    """Bearings (from, to) and distance of the visuals fixed to a scanner that it sees at its minimum range or beyond, in the frame of its `link`, kept in the temp directory by content of the URDF and its meshes."""
+    key = hashlib.sha256(Path(__file__).read_bytes())
+    key.update(f"{link}\n{urdf}".encode())
+    for uri in sorted({str(mesh.get("filename")) for mesh in ET.fromstring(urdf).findall("link/visual/geometry/mesh")}):
+        path = resolver(uri)
+        key.update(hashlib.sha256(path.read_bytes() if path is not None and path.is_file() else b"").digest())
+    kept = Path(tempfile.gettempdir()) / "arena_robots" / f"arcs_{key.hexdigest()}.json"
+    if not kept.is_file():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        staging = kept.with_suffix(f".{os.getpid()}.tmp")
+        staging.write_text(json.dumps(_own_arcs(urdf, link, resolver)))
+        staging.replace(kept)
+    return tuple((start, stop, distance) for start, stop, distance in json.loads(kept.read_text()))
+
+
+def _own_arcs(urdf: str, link: str, resolver: Callable[[str], Path | None]) -> tuple[tuple[float, float, float], ...]:
+    root = ET.fromstring(urdf)
+    scan = next((block for _, block in _lidars(root, link)), None)
+    if scan is None:
+        return ()
+    low, high = (_text_float(scan, f"scan/horizontal/{key}_angle") for key in ("min", "max"))
+    range_min = _text_float(scan, "range/min") or 0.0
+    poses = _link_poses(root, _root_link(root))
+    fixed = _fixed_links(root, link)
+    to_scanner = np.linalg.inv(poses[link])
+    bearings = np.arange(-_OWN_BINS // 2, _OWN_BINS // 2) * _FULL_TURN / _OWN_BINS
+    dx, dy = np.cos(bearings), np.sin(bearings)
+    near = np.full(_OWN_BINS, np.inf)
+    for element in root.findall("link"):
+        name = str(element.get("name"))
+        if name not in fixed:
+            continue
+        pose = to_scanner @ poses[name]
+        for visual in element.findall("visual"):
+            corners = _visual_triangles(visual, resolver) @ pose[:3, :3].T + pose[:3, 3]
+            below = corners[:, :, 2] < 0.0
+            facing = np.einsum("ij,ij->i", np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), corners[:, 0]) < 0.0
+            corners = corners[below.any(axis=1) & ~below.all(axis=1) & facing]
+            for start in range(0, len(corners), _OWN_CHUNK):
+                p = corners[start : start + _OWN_CHUNK]
+                q = np.roll(p, -1, axis=1)
+                cut = (p[:, :, 2] < 0.0) != (q[:, :, 2] < 0.0)
+                ends = (p[cut] + (q[cut] - p[cut]) * (p[cut][:, 2:] / (p[cut][:, 2:] - q[cut][:, 2:]))).reshape(-1, 2, 3)
+                px, py = ends[:, 0, 0, None], ends[:, 0, 1, None]
+                ex, ey = ends[:, 1, 0, None] - px, ends[:, 1, 1, None] - py
+                across = dx * ey - dy * ex
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    distance, share = (px * ey - py * ex) / across, (px * dy - py * dx) / across
+                crossed = (across != 0.0) & (share >= 0.0) & (share <= 1.0) & (distance >= range_min)
+                near = np.minimum(near, np.where(crossed, distance, np.inf).min(axis=0))
+    if low is not None and high is not None:
+        near[(bearings - low) % _FULL_TURN > high - low] = np.inf
+    seen = np.isfinite(near)
+    starts, stops = np.flatnonzero(seen & ~np.roll(seen, 1)), np.flatnonzero(seen & ~np.roll(seen, -1))
+    if seen.all():
+        starts, stops = np.array([0]), np.array([_OWN_BINS - 1])
+    elif stops.size and stops[0] < starts[0]:
+        stops = np.roll(stops, -1)
+    arcs = []
+    for start, stop in zip(starts, stops, strict=True):
+        length = (stop - start) % _OWN_BINS
+        reach = near[(start + np.arange(length + 1)) % _OWN_BINS].max()
+        arcs.append((_rounded(float(bearings[start])), _rounded(float(bearings[start] + length * _FULL_TURN / _OWN_BINS)), _rounded(float(reach))))
+    return tuple(arcs)
+
+
 def _circle(center: np.ndarray, radius: float) -> np.ndarray:
     angles = np.linspace(0.0, _FULL_TURN, _ARC_SEGMENTS, endpoint=False)
     return np.stack([center[0] + radius * np.cos(angles), center[1] + radius * np.sin(angles), np.full_like(angles, center[2])], axis=1)
@@ -737,6 +909,25 @@ def body_height(
     mesh_resolver: Callable[[str], Path | None] | None = None,
 ) -> float | None:
     """Vertical extent of the collision geometry and the sensor frames of every link below `base_link` at zero joint position."""
+    extent = _body_z_range(urdf, base_link, mesh_resolver)
+    return None if extent is None else _rounded(extent[1] - extent[0])
+
+
+def body_extent(
+    urdf: str,
+    base_link: str,
+    mesh_resolver: Callable[[str], Path | None] | None = None,
+) -> tuple[float, float] | None:
+    """Lowest and highest z in the `base_link` frame of the collision geometry and the sensor frames of every link below it at zero joint position."""
+    extent = _body_z_range(urdf, base_link, mesh_resolver)
+    return None if extent is None else (_rounded(extent[0]), _rounded(extent[1]))
+
+
+def _body_z_range(
+    urdf: str,
+    base_link: str,
+    mesh_resolver: Callable[[str], Path | None] | None,
+) -> tuple[float, float] | None:
     resolver = mesh_resolver if mesh_resolver is not None else _default_resolver
     root = ET.fromstring(urdf)
     links = {str(link.get("name")): link for link in root.findall("link")}
@@ -764,4 +955,4 @@ def body_height(
     if not heights:
         return None
     heights.extend(float(poses[frame][2, 3]) for frame in set(sensor_frames(urdf).values()) if frame in poses)
-    return _rounded(max(heights) - min(heights))
+    return min(heights), max(heights)
