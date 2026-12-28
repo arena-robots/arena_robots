@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 from arena_robots import urdf_facts
-from arena_robots.urdf_facts import body_height, body_outline, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, planar_mount, total_mass, wheelbase
+from arena_robots.urdf_facts import body_height, body_outline, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, own_arcs, planar_mount, total_mass, wheelbase
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
 ROBOTS_DIR = PKG / "robots"
@@ -496,3 +496,24 @@ def test_wheelbase_is_the_front_to_rear_distance_of_the_wheel_joints() -> None:
 
 def test_a_two_wheel_base_has_no_wheelbase() -> None:
     assert wheelbase(_golden("tiago"), *_drive("tiago")) is None
+
+
+def test_own_arcs_name_the_fixed_parts_a_scanner_sees():
+    post = '<visual><origin xyz="{x} 0 0"/><geometry><cylinder radius="0.05" length="1.0"/></geometry></visual>'
+    scan = '<scan><horizontal><samples>360</samples><min_angle>{low}</min_angle><max_angle>{high}</max_angle></horizontal></scan><range><min>0.1</min><max>10</max></range>'
+
+    def arcs(low: float = -math.pi, high: float = math.pi, x: float = -0.5, joint: str = "fixed"):
+        urdf = f"""<robot name="r"><link name="base"/><link name="laser"><visual><geometry><cylinder radius="0.04" length="0.1"/></geometry></visual></link>
+        <link name="mast">{post.format(x=x)}</link>
+        <joint name="a" type="fixed"><parent link="base"/><child link="laser"/><origin xyz="0 0 0.3"/></joint>
+        <joint name="b" type="{joint}"><parent link="base"/><child link="mast"/><origin xyz="0 0 0.3"/></joint>
+        <gazebo reference="laser"><sensor type="gpu_lidar" name="s"><lidar>{scan.format(low=low, high=high)}</lidar></sensor></gazebo></robot>"""
+        return own_arcs(urdf, "laser")
+
+    ((start, stop, distance),) = arcs()
+    assert (start + stop) / 2 == pytest.approx(math.pi, abs=0.01)
+    assert stop - start == pytest.approx(2 * math.asin(0.05 / 0.5), abs=0.02)
+    assert 0.45 <= distance <= 0.5
+    assert arcs(low=-2.0, high=2.0) == ()
+    assert arcs(x=-0.02) == ()
+    assert arcs(joint="revolute") == ()
