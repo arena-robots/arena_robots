@@ -47,7 +47,9 @@ variants: [...]           # family component: variant names this one dir serves,
   robot's `launch/bringup.launch.py` computes from another output of the same sensor (a
   planar scan projected from a 3D lidar's cloud). It stays in the effective sensors as a
   SensorSpec with `bringup` set, and no simulator simulates or bridges it.
-  `sensor` names the URDF `<sensor>` whose geometry it shares.
+  `sensor` names the URDF `<sensor>` whose geometry it shares. Navigation (the Nav2 costmaps
+  and collision monitor) reads a bringup output in place of, and under the name of, the
+  simulated output of the same sensor and type, which stays published for everyone else.
 - **Parent link**: every attach template names its parent `${prefix}${parent}`, so the
   component hangs off the chassis link whatever the robot's frame prefix.
 - **Arm components** contribute four artifacts (`xacro`, `ros2_control.joints`, `control`,
@@ -89,5 +91,6 @@ variants: [...]           # family component: variant names this one dir serves,
   gripper's `caps.moveit.args` (`prefix`, `mount`) render it so its `open` and `close` group states give `positions`.
 - **`lidar/mid360`** (Livox Mid-360, on `g1`, `h1` and `h1_2`): a 3D lidar simulated as 16 rings, whose
   `<mount>_points` cloud is simulated on `<mount>/points`, and whose `<mount>_scan` on
-  `scan` is `bringup: true`, the planar scan arena_legged's `scan_projector` levels and
-  projects from that cloud.
+  `scan` and `<mount>_points_filtered` on `<mount>/points_filtered` are `bringup: true`: the
+  planar scan arena_legged's `scan_projector` levels and projects from that cloud, and the
+  cloud without the returns off the robot's own body, which navigation reads.

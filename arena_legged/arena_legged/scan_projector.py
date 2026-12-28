@@ -21,6 +21,8 @@ class ProjectorConfig:
     z_max: float = 1.40
     imu_max_age_s: float = 0.10
     frame_id: str = "pelvis"
+    self_footprint: tuple[float, ...] = ()
+    self_extent: tuple[float, ...] = ()
 
 
 _DEFAULT_CONFIG = ProjectorConfig()
@@ -49,14 +51,60 @@ def _roll_pitch_matrix(roll: float, pitch: float) -> np.ndarray:
     )
 
 
-def extract_xyz(cloud: PointCloud2) -> np.ndarray:
-    """Extract (N, 3) float64 XYZ points from a PointCloud2 message."""
+def cloud_records(cloud: PointCloud2) -> tuple[np.ndarray, np.ndarray]:
+    """The raw point records of a PointCloud2 message and their (N, 3) float64 XYZ."""
+    data = bytes(cloud.data)
+    count = cloud.width * cloud.height
     offsets = {f.name: f.offset for f in cloud.fields}
     layout = np.dtype({"names": ["x", "y", "z"], "formats": ["<f4"] * 3, "offsets": [offsets["x"], offsets["y"], offsets["z"]], "itemsize": cloud.point_step})
-    raw = np.frombuffer(bytes(cloud.data), dtype=layout, count=cloud.width * cloud.height)
-    pts = np.stack([raw["x"], raw["y"], raw["z"]], axis=1).astype(np.float64)
-    finite = np.all(np.isfinite(pts), axis=1)
-    return pts[finite]
+    raw = np.frombuffer(data, dtype=layout, count=count)
+    records = np.frombuffer(data, dtype=np.dtype((np.void, cloud.point_step)), count=count)
+    return records, np.stack([raw["x"], raw["y"], raw["z"]], axis=1).astype(np.float64)
+
+
+def extract_xyz(cloud: PointCloud2) -> np.ndarray:
+    """Extract (N, 3) float64 XYZ points from a PointCloud2 message."""
+    pts = cloud_records(cloud)[1]
+    return pts[np.all(np.isfinite(pts), axis=1)]
+
+
+def inside_polygon(xy: np.ndarray, polygon: tuple[float, ...]) -> np.ndarray:
+    """Whether each (x, y) row lies inside the polygon given as x0, y0, x1, y1, ..., by the even-odd rule, all False for fewer than three vertices."""
+    inside = np.zeros(len(xy), dtype=bool)
+    vertices = np.asarray(polygon, dtype=np.float64).reshape(-1, 2)
+    if len(vertices) < 3:
+        return inside
+    x, y = xy[:, 0], xy[:, 1]
+    for (x1, y1), (x2, y2) in zip(vertices, np.roll(vertices, -1, axis=0), strict=True):
+        if y1 == y2:
+            continue
+        crosses = (y1 > y) != (y2 > y)
+        inside ^= crosses & (x < x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+    return inside
+
+
+def self_hits(points: np.ndarray, footprint: tuple[float, ...], extent: tuple[float, ...]) -> np.ndarray:
+    """Whether each base-frame point lies over the footprint polygon between the lowest and highest z of `extent`, all False without both."""
+    if len(extent) != 2:
+        return np.zeros(len(points), dtype=bool)
+    within = (points[:, 2] >= extent[0]) & (points[:, 2] <= extent[1])
+    return within & inside_polygon(points[:, :2], footprint)
+
+
+def filtered_cloud(cloud: PointCloud2, records: np.ndarray, keep: np.ndarray) -> PointCloud2:
+    """`cloud` reduced to the records where `keep` holds, as one unorganized row."""
+    kept = records[keep]
+    out = PointCloud2()
+    out.header = cloud.header
+    out.height = 1
+    out.width = len(kept)
+    out.fields = cloud.fields
+    out.is_bigendian = cloud.is_bigendian
+    out.point_step = cloud.point_step
+    out.row_step = cloud.point_step * len(kept)
+    out.is_dense = True
+    out.data = kept.tobytes()
+    return out
 
 
 def project_points(
@@ -123,8 +171,8 @@ class ScanProjectorBuffer:
         base_height: float,
         sensor_to_base_rot: np.ndarray | None = None,
         sensor_to_base_trans: np.ndarray | None = None,
-    ) -> LaserScan | None:
-        """Level cloud with closest IMU orientation within imu_max_age_s and project to LaserScan."""
+    ) -> tuple[LaserScan, PointCloud2] | None:
+        """The LaserScan of the cloud leveled with the closest IMU orientation within imu_max_age_s and the cloud without its returns above the self footprint, both from the cloud without those returns."""
         t_cloud = cloud.header.stamp.sec + cloud.header.stamp.nanosec * 1e-9
         best_quat: tuple[float, float, float, float] | None = None
         best_dt = float("inf")
@@ -138,15 +186,16 @@ class ScanProjectorBuffer:
             self.dropped_no_imu += 1
             return None
 
-        pts = extract_xyz(cloud)
-        ranges = project_points(
-            pts,
-            best_quat,
-            base_height,
-            self.cfg,
-            sensor_to_base_rot=sensor_to_base_rot,
-            sensor_to_base_trans=sensor_to_base_trans,
-        )
+        records, pts = cloud_records(cloud)
+        keep = np.all(np.isfinite(pts), axis=1)
+        pts = pts[keep]
+        if sensor_to_base_rot is not None:
+            pts = pts @ sensor_to_base_rot.T
+        if sensor_to_base_trans is not None:
+            pts = pts + sensor_to_base_trans
+        own = self_hits(pts, self.cfg.self_footprint, self.cfg.self_extent)
+        keep[keep] = ~own
+        ranges = project_points(pts[~own], best_quat, base_height, self.cfg)
         scan = LaserScan()
         scan.header.stamp = cloud.header.stamp
         scan.header.frame_id = self.cfg.frame_id
@@ -157,7 +206,7 @@ class ScanProjectorBuffer:
         scan.range_min = self.cfg.range_min
         scan.range_max = self.cfg.range_max
         scan.ranges = ranges.tolist()
-        return scan
+        return scan, filtered_cloud(cloud, records, keep)
 
 
 def _quat_to_mat(w: float, x: float, y: float, z: float) -> np.ndarray:
@@ -176,7 +225,7 @@ def main(args: list[str] | None = None) -> None:
     import rclpy
     import tf2_ros
     from arena_rclpy_mixins.params import declare
-    from rclpy.executors import ExternalShutdownException
+    from arena_rclpy_mixins.spin import spin_context
     from rclpy.node import Node
     from rclpy.time import Time
 
@@ -190,11 +239,15 @@ def main(args: list[str] | None = None) -> None:
     imu_topic = declare(node, ScanProjectorParams.IMU_TOPIC).value
     cloud_topic = declare(node, ScanProjectorParams.CLOUD_TOPIC).value
     scan_topic = declare(node, ScanProjectorParams.SCAN_TOPIC).value
+    filtered_cloud_topic = declare(node, ScanProjectorParams.FILTERED_CLOUD_TOPIC).value
+    self_footprint = tuple(declare(node, ScanProjectorParams.SELF_FOOTPRINT).value)
+    self_extent = tuple(declare(node, ScanProjectorParams.SELF_EXTENT).value)
 
-    buf = ScanProjectorBuffer(ProjectorConfig(frame_id=base_frame))
+    buf = ScanProjectorBuffer(ProjectorConfig(frame_id=base_frame, self_footprint=self_footprint, self_extent=self_extent))
     tf_buffer = tf2_ros.Buffer()
     tf2_ros.TransformListener(tf_buffer, node)
     pub_scan = node.create_publisher(LaserScan, scan_topic, 10)
+    pub_cloud = node.create_publisher(PointCloud2, filtered_cloud_topic, 10)
 
     def _on_cloud(msg: PointCloud2) -> None:
         base_height = default_height
@@ -216,17 +269,16 @@ def main(args: list[str] | None = None) -> None:
             except tf2_ros.TransformException as exc:
                 node.get_logger().warning(f"no {base_frame} <- {src_frame} transform, cloud dropped: {exc}", throttle_duration_sec=10.0)
                 return
-        scan = buf.project(msg, base_height, sensor_to_base_rot=rot, sensor_to_base_trans=trans)
-        if scan is not None:
+        projected = buf.project(msg, base_height, sensor_to_base_rot=rot, sensor_to_base_trans=trans)
+        if projected is not None:
+            scan, cloud = projected
             pub_scan.publish(scan)
+            pub_cloud.publish(cloud)
 
     node.create_subscription(Imu, imu_topic, buf.push_imu, 50)
     node.create_subscription(PointCloud2, cloud_topic, _on_cloud, 10)
-    try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    with spin_context():
+        try:
+            rclpy.spin(node)
+        finally:
+            node.destroy_node()

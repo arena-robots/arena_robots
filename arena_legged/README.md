@@ -69,9 +69,16 @@ node deregisters its lockstep channel as it shuts down.
 | `imu_topic` | `imu/data` | IMU input (`sensor_msgs/Imu`) |
 | `cloud_topic` | `mid360/points` | Cloud input (`sensor_msgs/PointCloud2`) |
 | `scan_topic` | `scan` | Scan output (`sensor_msgs/LaserScan`) |
+| `filtered_cloud_topic` | `mid360/points_filtered` | Cloud output without the returns above the self footprint (`sensor_msgs/PointCloud2`) |
+| `self_footprint` | `[]` | Polygon `x0, y0, x1, y1, ...` in `base_frame`, the bringup passes the robot's padded footprint, empty drops nothing |
+| `self_extent` | `[]` | Lowest and highest z of the body in `base_frame`, the bringup passes the body cap's extent, empty drops nothing |
 
 Each cloud is moved into `base_frame` by TF and leveled by the roll and pitch of the IMU
-sample closest to its stamp. A cloud without an IMU sample within 0.1 s is dropped. Points
+sample closest to its stamp. A cloud without an IMU sample within 0.1 s is dropped. Returns
+whose `base_frame` x and y lie inside `self_footprint` and whose z lies within `self_extent`
+hit the robot's own body (a head lidar sees the legs and arms) and are dropped from the scan
+and from the filtered cloud, which keeps the input's fields in one unorganized row. Returns
+over the footprint but above or below the body (a ceiling, an overhang) stay. Points
 0.10 to 1.40 m above the floor and 0.1 to 40 m horizontally from the base frame origin are
 binned into 1080 beams over a full turn (`angle_min` 0), each beam the nearest point or
 40 m without one.

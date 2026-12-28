@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 from arena_robots import served_urdf
 from arena_legged.bringup import legged_bringup_description, policy_command_limits, scan_projector_parameters
+from arena_robots.request import InstanceRequest
 from arena_robots.Robot import RobotIdentifier
+from arena_robots.SetupFile import Config
 from launch import LaunchContext
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_entity import LaunchDescriptionEntity
@@ -101,6 +104,21 @@ def test_scan_projector_levels_from_the_instance_odom_frame_at_the_robot_standin
     params = scan_projector_parameters(robot, base_frame="env_0/r/pelvis", odom_frame="env_0/r/odom", use_sim_time=True)
     assert params["odom_frame"] == "env_0/r/odom"
     assert params["default_base_height"] == pytest.approx(standing_height)
+
+
+@pytest.mark.parametrize("robot", UNITREE_ROBOTS)
+def test_scan_projector_drops_returns_above_the_padded_footprint(robot: str) -> None:
+    pytest.importorskip("xacro", reason="xacro CLI required to render URDF")
+    view = RobotIdentifier(robot).resolve_sync()
+    (cfg,) = Config.parse({"robot": robot})
+    footprint, padding = InstanceRequest.of(view, cfg).caps_of(view).mobile.nav2_footprint
+    assert footprint
+    padded = [[x + math.copysign(padding or 0.0, x) if x else 0.0, y + math.copysign(padding or 0.0, y) if y else 0.0] for x, y in footprint]
+    params = scan_projector_parameters(robot, base_frame="env_0/r/pelvis", odom_frame="env_0/r/odom", use_sim_time=True)
+    assert params["self_footprint"] == pytest.approx([c for point in padded for c in point])
+    bottom, top = InstanceRequest.of(view, cfg).caps_of(view).body.extent
+    assert params["self_extent"] == pytest.approx([bottom, top])
+    assert bottom < 0.0 < top
 
 
 @pytest.mark.parametrize(

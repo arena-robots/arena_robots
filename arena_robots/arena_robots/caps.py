@@ -584,6 +584,14 @@ class MobileSpec(CapConfig):
         return padding.pad(footprint), 0.0
 
     @property
+    def padded_footprint(self) -> list[list[float]] | None:
+        """The footprint polygon padded as nav2 pads it, None without a footprint."""
+        footprint, padding = self.nav2_footprint
+        if not footprint:
+            return None
+        return FootprintPadding(front=padding, back=padding, side=padding).pad(footprint) if padding else footprint
+
+    @property
     def padded_radius(self) -> float | None:
         """Outer radius of the padded footprint about the base origin, None without a footprint."""
         footprint, padding = self.nav2_footprint
@@ -1051,6 +1059,15 @@ class BodySpec(CapConfig):
         from arena_robots import urdf_facts
 
         return urdf_facts.body_height(self.urdf(), self.base_frame)
+
+    @property
+    def extent(self) -> tuple[float, float] | None:
+        """Lowest and highest z in the base frame of the rendered URDF's collision geometry and sensor frames at zero joint position."""
+        if self.urdf is None:
+            return None
+        from arena_robots import urdf_facts
+
+        return urdf_facts.body_extent(self.urdf(), self.base_frame)
 
 
 @attrs.define(slots=False)

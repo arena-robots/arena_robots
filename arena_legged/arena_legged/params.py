@@ -36,3 +36,16 @@ class ScanProjectorParams(ParamGroup):
     IMU_TOPIC = Param[str]("imu_topic", "imu/data", "Relative IMU topic paired with point clouds.")
     CLOUD_TOPIC = Param[str]("cloud_topic", "mid360/points", "Relative 3D PointCloud2 input topic.")
     SCAN_TOPIC = Param[str]("scan_topic", "scan", "Relative 2D LaserScan output topic.")
+    FILTERED_CLOUD_TOPIC = Param[str]("filtered_cloud_topic", "mid360/points_filtered", "Relative PointCloud2 output topic: the input cloud without the returns off the robot's own body.")
+    SELF_FOOTPRINT = Param[list[float]](
+        "self_footprint",
+        [],
+        "Padded footprint polygon in the base frame as x0, y0, x1, y1, ...: returns over it within self_extent hit the robot's own body and are dropped. Nothing is dropped when empty.",
+        type_=Parameter.Type.DOUBLE_ARRAY,
+    )
+    SELF_EXTENT = Param[list[float]](
+        "self_extent",
+        [],
+        "Lowest and highest z of the robot's body in the base frame: returns over self_footprint between them are dropped. Nothing is dropped when empty.",
+        type_=Parameter.Type.DOUBLE_ARRAY,
+    )

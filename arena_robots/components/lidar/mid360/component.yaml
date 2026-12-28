@@ -18,5 +18,11 @@ sensor:
       frame: "${prefix}${mount}"
       sensor: "${prefix}${mount}"
       bringup: true
+    - name: "${name:-${mount}}_points_filtered"
+      type: pointcloud
+      topic: "${topic:-${mount}}/points_filtered"
+      frame: "${prefix}${mount}"
+      sensor: "${prefix}${mount}"
+      bringup: true
 power:
   static_power_w: 6.5

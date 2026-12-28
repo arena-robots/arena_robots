@@ -22,7 +22,7 @@ from launch import Action
 from arena_robots import urdf_facts
 from arena_robots.helpers import Helper
 from arena_robots.request import InstanceRequest
-from arena_robots.Sensor import SensorType
+from arena_robots.Sensor import SensorType, navigated
 from arena_robots.sensor_geometry import parse_sensor_geometry
 from arena_robots.served_urdf import content_addressed
 from arena_robots.task_kinds import TaskKind
@@ -98,7 +98,7 @@ class Bringup(ABC):
         """`mobile_caps` (content-addressed temp file of the effective mobile cap with the laser block and wheelbase of the rendered URDF) and `sensors_json` (effective sensors with their geometry) for the nav2 launch files."""
         laser = self.caps.laser_block()
         geometry = parse_sensor_geometry(self.caps.rendered_urdf())
-        sensors = self.robot.effective_sensors(self.parts, frames=self.caps.frames or None)
+        sensors = navigated(self.robot.effective_sensors(self.parts, frames=self.caps.frames or None))
         controller = self.robot.drive_controller()
         wheelbase = None if controller is None else urdf_facts.wheelbase(self.caps.rendered_urdf(), controller[1], controller[2])
         return {

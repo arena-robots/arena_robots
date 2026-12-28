@@ -890,6 +890,25 @@ def body_height(
     mesh_resolver: Callable[[str], Path | None] | None = None,
 ) -> float | None:
     """Vertical extent of the collision geometry and the sensor frames of every link below `base_link` at zero joint position."""
+    extent = _body_z_range(urdf, base_link, mesh_resolver)
+    return None if extent is None else _rounded(extent[1] - extent[0])
+
+
+def body_extent(
+    urdf: str,
+    base_link: str,
+    mesh_resolver: Callable[[str], Path | None] | None = None,
+) -> tuple[float, float] | None:
+    """Lowest and highest z in the `base_link` frame of the collision geometry and the sensor frames of every link below it at zero joint position."""
+    extent = _body_z_range(urdf, base_link, mesh_resolver)
+    return None if extent is None else (_rounded(extent[0]), _rounded(extent[1]))
+
+
+def _body_z_range(
+    urdf: str,
+    base_link: str,
+    mesh_resolver: Callable[[str], Path | None] | None,
+) -> tuple[float, float] | None:
     resolver = mesh_resolver if mesh_resolver is not None else _default_resolver
     root = ET.fromstring(urdf)
     links = {str(link.get("name")): link for link in root.findall("link")}
@@ -917,4 +936,4 @@ def body_height(
     if not heights:
         return None
     heights.extend(float(poses[frame][2, 3]) for frame in set(sensor_frames(urdf).values()) if frame in poses)
-    return _rounded(max(heights) - min(heights))
+    return min(heights), max(heights)
