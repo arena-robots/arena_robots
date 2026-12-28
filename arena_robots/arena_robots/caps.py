@@ -502,6 +502,10 @@ class CapConfig:
 
 
 INFLATION_MARGIN = 0.4
+FALLBACK_LINEAR_VEL = 0.5  # m/s
+FALLBACK_ANGULAR_VEL = 1.5  # rad/s
+FALLBACK_LINEAR_ACC = 2.5  # m/s^2
+FALLBACK_ANGULAR_ACC = 3.2  # rad/s^2
 CLIMBABLE = ('stairs', 'escalator')
 PIVOT_AXLES = ('front', 'rear')
 
@@ -649,6 +653,27 @@ class MobileSpec(CapConfig):
         if self.raw.get('planar') is None and self.raw.get('limits') is None:
             return None
         return LimitsSpec.from_dict(_merged_limits(self.raw.get('planar'), self.raw.get('limits'), str(self.path)))
+
+    def bounded_by_base(self, axis: str, acceleration: float) -> float:
+        """`acceleration`, or the base's own limit on `axis` where that is lower."""
+        limits = self.limits
+        return acceleration if limits is None else min(acceleration, limits.acceleration.get(axis, math.inf))
+
+    @property
+    def planner_acceleration(self) -> tuple[float, float]:
+        """Linear and angular acceleration the planners speed up and brake with."""
+        acc = self.acceleration_limits
+        if acc is not None:
+            return acc.linear, acc.angular
+        return self.bounded_by_base('linear', FALLBACK_LINEAR_ACC), self.bounded_by_base('angular', FALLBACK_ANGULAR_ACC)
+
+    @property
+    def braking_time(self) -> float:
+        """Seconds a planner takes to ramp the robot from top speed down to zero."""
+        vel = self.velocity_limits
+        linear, angular = (FALLBACK_LINEAR_VEL, FALLBACK_ANGULAR_VEL) if vel is None else (max(map(abs, (axis.min, axis.max))) for axis in (vel.linear, vel.angular))
+        linear_acc, angular_acc = self.planner_acceleration
+        return max(linear / linear_acc, angular / angular_acc)
 
     @property
     def fall(self) -> FallLimits | None:
@@ -1449,11 +1474,16 @@ class RobotCaps:
         self._cached[key] = block
         return copy.deepcopy(block)
 
+    @property
+    def walks(self) -> bool:
+        """Whether the base moves on legs, by a CHAMP gait or a walking policy."""
+        return self.view is not None and ((self.robot_dir / 'champ' / 'gait.yaml').is_file() or self.policy_spec is not None)
+
     def holonomic(self) -> bool | None:
         """Whether the base drives sideways: a mecanum, swerve or omni drive controller, a CHAMP gait or a walking policy, False for a base that does not drive, None without a control config, gait or policy."""
         if self.view is None:
             return None
-        if (self.robot_dir / 'champ' / 'gait.yaml').is_file() or self.policy_spec is not None:
+        if self.walks:
             return True
         if not (self._section('mobile') or {}).get('drive', True):
             return False

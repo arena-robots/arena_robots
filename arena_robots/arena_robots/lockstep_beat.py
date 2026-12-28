@@ -36,6 +36,7 @@ class LockstepBeat:
         *,
         grace_s: float | None = _GRACE_S,
         sleep: typing.Callable[[float], typing.Awaitable[None]] | None = None,
+        now: typing.Callable[[], Time] | None = None,
     ) -> None:
         ns = node.get_namespace().rstrip("/")
         self._node = node
@@ -50,10 +51,11 @@ class LockstepBeat:
         self._registered = False
         self._starved = False
         self._wall = Clock()
-        self._last_pulse = self._wall.now()
+        self._now = now if now is not None else self._wall.now
+        self._last_pulse = self._now()
         self._period_ns = 0
         self._horizon_ns = 0
-        self._keepalive_at = self._wall.now()
+        self._keepalive_at = self._now()
         if grace_s is not None:
             node.create_timer(_WATCHDOG_PERIOD, self._watchdog, clock=self._wall)
 
@@ -63,7 +65,7 @@ class LockstepBeat:
         if self._active > 1:
             return
         self._starved = False
-        self._last_pulse = self._wall.now()
+        self._last_pulse = self._now()
         self._period_ns = round(period_s * 1e9)
         self._registered = await self._apply(
             [
@@ -95,7 +97,7 @@ class LockstepBeat:
         """Publish one coverage stamp, defaulting to current sim time."""
         if self._active <= 0:
             return
-        self._last_pulse = self._wall.now()
+        self._last_pulse = self._now()
         self._starved = False
         msg = LockstepHeartbeat()
         msg.header.stamp = stamp if stamp is not None else self._node.sim_time.to_msg()
@@ -104,7 +106,7 @@ class LockstepBeat:
     def _watchdog(self) -> None:
         if self._active <= 0 or not self._registered or self._grace_s is None:
             return
-        wall = self._wall.now()
+        wall = self._now()
         silent = (wall - self._last_pulse).nanoseconds * 1e-9
         if silent < self._grace_s:
             return
