@@ -101,7 +101,12 @@ class PolicyStepEngine:
     _cmd_vel: Twist = field(default_factory=Twist)
     cmd_vel_timeout_s: float = 0.5
     cmd_vel_limits: tuple[tuple[float, float], tuple[float, float], tuple[float, float]] | None = None
+    cmd_vel_accelerations: tuple[float, float, float] | None = None
+    fall_tilt: tuple[float, float] | None = None
     _cmd_vel_t: float | None = None
+    _applied: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    _jump_t: float | None = None
+    _holding: bool = False
     _last_stepped_key: tuple[int, int] | None = None
     _last_stepped_t: float | None = None
 
@@ -110,11 +115,11 @@ class PolicyStepEngine:
         self._cmd_vel = msg
         self._cmd_vel_t = None
 
-    def _command(self, t_sec: float) -> tuple[float, float, float]:
-        """The velocity command at sim time `t_sec`: zero once it is older than the timeout, clipped to the command range."""
+    def _wanted(self, t_sec: float) -> tuple[float, float, float]:
+        """The velocity command asked for at sim time `t_sec`: zero while resetting or once older than the timeout, clipped to the command range."""
         if self._cmd_vel_t is None:
             self._cmd_vel_t = t_sec
-        if t_sec - self._cmd_vel_t > self.cmd_vel_timeout_s:
+        if self.resetting or t_sec - self._cmd_vel_t > self.cmd_vel_timeout_s:
             return (0.0, 0.0, 0.0)
         cmd = (float(self._cmd_vel.linear.x), float(self._cmd_vel.linear.y), float(self._cmd_vel.angular.z))
         if self.cmd_vel_limits is None:
@@ -122,20 +127,35 @@ class PolicyStepEngine:
         vx, vy, wz = (min(max(value, low), high) for value, (low, high) in zip(cmd, self.cmd_vel_limits, strict=True))
         return (vx, vy, wz)
 
+    def _command(self, t_sec: float, dt_s: float) -> tuple[float, float, float]:
+        """The command applied at sim time `t_sec`: the wanted one, approached at most at the acceleration limits over `dt_s`."""
+        wanted = self._wanted(t_sec)
+        if self.cmd_vel_accelerations is None:
+            self._applied = wanted
+        else:
+            vx, vy, wz = (have + min(max(want - have, -limit * dt_s), limit * dt_s) for have, want, limit in zip(self._applied, wanted, self.cmd_vel_accelerations, strict=True))
+            self._applied = (vx, vy, wz)
+        return self._applied
+
     def on_reset_start(self, sim_time_sec: float) -> None:
-        """Suspend publishing, reset the backend, drop the last velocity command, and ignore every sample stamped before the reset began."""
+        """Keep the policy balancing on a zero command while the reset runs the sim, and ignore every sample stamped before the reset began."""
         self.resetting = True
         self.min_valid_stamp_sec = sim_time_sec
         self._cmd_vel = Twist()
-        self._last_stepped_key = None
-        self._last_stepped_t = None
-        self.backend.reset()
+
+    def on_teleport(self, sim_time_sec: float) -> None:
+        """Mark the jump at sim time `sim_time_sec`: samples from it on hold the standing pose during a reset and re-anchor the backend outside one."""
+        self._jump_t = sim_time_sec
 
     def on_reset_end(self) -> JointState | None:
-        """Re-arm tick matching after an episode reset: step on the newest pair stamped after the reset began, else hold the standing pose."""
+        """Re-arm after the teleport: reset the backend and the applied command, then step on the newest pair stamped after the reset began, else hold the standing pose."""
         self.resetting = False
+        self._holding = False
+        self._jump_t = None
         self._last_stepped_key = None
         self._last_stepped_t = None
+        self._applied = (0.0, 0.0, 0.0)
+        self.backend.reset()
         if self.failed or not self.armed:
             return None
         floor = self.min_valid_stamp_sec
@@ -149,7 +169,17 @@ class PolicyStepEngine:
         stamps = [key for key in (*self._joint_states, *self._imus) if floor is None or stamp_sec(key) >= floor - STAMP_TOLERANCE_S]
         if not stamps:
             return None
-        key = max(stamps)
+        return self._publish_standing(max(stamps))
+
+    def _fallen(self, imu: Imu) -> bool:
+        if self.fall_tilt is None:
+            return False
+        q = imu.orientation
+        roll = math.atan2(2.0 * (q.w * q.x + q.y * q.z), 1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+        pitch = math.asin(max(-1.0, min(1.0, 2.0 * (q.w * q.y - q.z * q.x))))
+        return abs(roll) > self.fall_tilt[0] or abs(pitch) > self.fall_tilt[1]
+
+    def _publish_standing(self, key: tuple[int, int]) -> JointState:
         self._last_stepped_key = key
         out = JointState()
         out.header.stamp.sec, out.header.stamp.nanosec = key
@@ -165,7 +195,7 @@ class PolicyStepEngine:
         self._joint_states[key] = msg
         if len(self._joint_states) > SENSOR_BUFFER_LEN:
             del self._joint_states[min(self._joint_states)]
-        if self.resetting or self.failed or not self.armed:
+        if self.failed or not self.armed:
             return None
         return self._try_step(key)
 
@@ -175,7 +205,7 @@ class PolicyStepEngine:
         self._imus[key] = msg
         if len(self._imus) > SENSOR_BUFFER_LEN:
             del self._imus[min(self._imus)]
-        if self.resetting or self.failed or not self.armed:
+        if self.failed or not self.armed:
             return None
         return self._try_step(key)
 
@@ -191,7 +221,7 @@ class PolicyStepEngine:
     def step_unpaired(self) -> JointState | None:
         """Step on the newest IMU sample with a joint state at most one control period older."""
         key = self.newest_imu()
-        if key is None or self.resetting or self.failed or not self.armed:
+        if key is None or self.failed or not self.armed:
             return None
         floor = stamp_sec(key) - self.contract.control_dt_s
         if self.min_valid_stamp_sec is not None:
@@ -207,7 +237,7 @@ class PolicyStepEngine:
         return not self._joint_states.keys().isdisjoint(self._imus.keys())
 
     def _step_newest(self) -> JointState | None:
-        if self.resetting or self.failed or not self.armed:
+        if self.failed or not self.armed:
             return None
         matched = sorted(self._joint_states.keys() & self._imus.keys())
         if not matched:
@@ -237,6 +267,7 @@ class PolicyStepEngine:
             _logger.warning("Backward sim_time jump %.6f s -> %.6f s, resetting backend and re-anchoring", self._last_stepped_t, t_sec)
             self.backend.reset()
             self._cmd_vel = Twist()
+            self._applied = (0.0, 0.0, 0.0)
             self._last_stepped_key = None
             self._last_stepped_t = None
             self.min_valid_stamp_sec = None
@@ -250,6 +281,19 @@ class PolicyStepEngine:
             return None
         if self._last_stepped_t is not None and 0.0 <= t_sec - self._last_stepped_t < self.contract.control_dt_s - 1e-4:
             return None
+
+        jumped = self._jump_t is not None and t_sec >= self._jump_t - STAMP_TOLERANCE_S
+        if self.resetting and (self._holding or jumped or self._fallen(imu)):
+            if self._holding:
+                self._last_stepped_key = key
+                return None
+            self._holding = True
+            return self._publish_standing(key)
+        if jumped:
+            self._jump_t = None
+            self.backend.reset()
+            self._applied = (0.0, 0.0, 0.0)
+            self._last_stepped_t = None
 
         t_wall0 = time.monotonic()
         if self._last_stepped_t is None:
@@ -276,7 +320,7 @@ class PolicyStepEngine:
             base_quat_xyzw=(float(imu.orientation.x), float(imu.orientation.y), float(imu.orientation.z), float(imu.orientation.w)),
             joint_pos={name: float(pos) for name, pos in zip(js.name, js.position, strict=False)},
             joint_vel={name: float(vel) for name, vel in zip(js.name, js.velocity, strict=False)},
-            cmd_vel=self._command(t_sec),
+            cmd_vel=self._command(t_sec, dt_s),
         )
 
         try:
@@ -317,7 +361,7 @@ def main(args: list[str] | None = None) -> None:
     from rclpy.clock import Clock
     from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node
-    from std_msgs.msg import Empty, Float64MultiArray, UInt64
+    from std_msgs.msg import Empty, Float64MultiArray, Header, UInt64
 
     from arena_legged.params import PolicyRunnerParams
 
@@ -334,6 +378,12 @@ def main(args: list[str] | None = None) -> None:
     sim_tick_s = declare(node, PolicyRunnerParams.SIM_TICK_S).value
     cmd_vel_timeout_s = declare(node, PolicyRunnerParams.CMD_VEL_TIMEOUT_S).value
     cmd_vel_limits = list(declare(node, PolicyRunnerParams.CMD_VEL_LIMITS).value)
+    cmd_vel_accelerations = list(declare(node, PolicyRunnerParams.CMD_VEL_ACCELERATIONS).value)
+    if len(cmd_vel_accelerations) not in (0, 3):
+        raise ValueError(f"cmd_vel_accelerations takes 3 values (linear, lateral, angular), got {cmd_vel_accelerations}")
+    fall_tilt = list(declare(node, PolicyRunnerParams.FALL_TILT).value)
+    if len(fall_tilt) not in (0, 2):
+        raise ValueError(f"fall_tilt takes 2 values (roll and pitch), got {fall_tilt}")
     if len(cmd_vel_limits) not in (0, 6):
         raise ValueError(f"cmd_vel_limits takes 6 values (linear, lateral, angular min and max), got {cmd_vel_limits}")
 
@@ -403,6 +453,8 @@ def main(args: list[str] | None = None) -> None:
         armed=False,
         cmd_vel_timeout_s=cmd_vel_timeout_s,
         cmd_vel_limits=None if not cmd_vel_limits else ((cmd_vel_limits[0], cmd_vel_limits[1]), (cmd_vel_limits[2], cmd_vel_limits[3]), (cmd_vel_limits[4], cmd_vel_limits[5])),
+        cmd_vel_accelerations=None if not cmd_vel_accelerations else (cmd_vel_accelerations[0], cmd_vel_accelerations[1], cmd_vel_accelerations[2]),
+        fall_tilt=None if not fall_tilt else (fall_tilt[0], fall_tilt[1]),
     )
 
     last_reported_deadlines = -1
@@ -431,7 +483,9 @@ def main(args: list[str] | None = None) -> None:
 
     def _on_reset_start_msg(_msg: Empty) -> None:
         engine.on_reset_start(node.get_clock().now().nanoseconds * 1e-9)
-        pub_cmd.publish(Float64MultiArray(data=list(contract.default_angles)))
+
+    def _on_teleport_msg(msg: Header) -> None:
+        engine.on_teleport(msg.stamp.sec + msg.stamp.nanosec * 1e-9)
 
     def _on_reset_end_msg(_msg: Empty) -> None:
         _step_and_report(engine.on_reset_end)
@@ -439,6 +493,7 @@ def main(args: list[str] | None = None) -> None:
     js_sub = node.create_subscription(JointState, joint_states_topic, _on_js, 10)
     imu_sub = node.create_subscription(Imu, imu_topic, _on_imu_msg, 10)
     node.create_subscription(Twist, "cmd_vel", engine.on_cmd_vel, 10)
+    node.create_subscription(Header, "teleport", _on_teleport_msg, 10)
     node.create_subscription(Empty, rs_topic, _on_reset_start_msg, 1)
     node.create_subscription(Empty, re_topic, _on_reset_end_msg, 1)
 

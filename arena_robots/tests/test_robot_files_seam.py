@@ -7,7 +7,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 API = "arena_robots/arena_robots/arena_robots"
 API_MODULES = frozenset(f"{API}/{name}.py" for name in ("Robot", "caps", "urdf_facts", "served_urdf", "urdf_patches", "urdf_lint", "catalog", "drift", "assembly", "policies", "importing/findings"))
-ALLOWLIST = {"_meta/arena_cli/features/robots.py": "runs on the host without ROS, where arena_robots cannot be imported"}
+ALLOWLIST = {
+    "_meta/arena_cli/features/robots.py": "runs on the host without ROS, where arena_robots cannot be imported",
+    "arena_robots/media/extract.py": "draws the data flow chart in GitHub Actions without ROS, where arena_robots cannot be imported",
+}
 SKIPPED_DIRS = frozenset({".git", "build", "install", "log", "node_modules", "__pycache__", "tests", "deps", ".venv", ".uv-workspace", "repos"})
 ROBOT_FILES = frozenset({"model_params.yaml", "caps.yaml", "control.yaml", "assembly.yaml", "component.yaml"})
 ROBOT_DIRS = frozenset({"urdf", "srdf", "components"})

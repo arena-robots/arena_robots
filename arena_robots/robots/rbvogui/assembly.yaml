@@ -25,7 +25,7 @@ mounts:
     frame: front_rgbd_camera
   rear_cam:
     parent: base_link
-    xyz: [-0.503, 0.0, 0.29]
+    xyz: [-0.515, 0.0, 0.29]
     rpy: [0, 0, -3.141592653589793]
     accepts: [camera]
     frame: rear_rgbd_camera

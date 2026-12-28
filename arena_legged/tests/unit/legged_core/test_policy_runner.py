@@ -196,9 +196,8 @@ def test_reset_end_holds_the_standing_pose_when_no_pair_is_newer_than_the_reset(
     engine = PolicyStepEngine(contract=contract, backend=backend, on_publish=published.append)
     reset_start_s = 16.800
     engine.on_reset_start(sim_time_sec=reset_start_s)
-    js_r, imu_r, _ = _tick_pair(contract, reset_start_s)
+    js_r, _, _ = _tick_pair(contract, reset_start_s)
     assert engine.on_joint_state(js_r) is None
-    assert engine.on_imu(imu_r) is None
     held = engine.on_reset_end()
     assert held is not None
     assert published == [held]
@@ -344,7 +343,7 @@ def test_an_unpaired_imu_sample_never_steps_on_a_joint_state_from_before_the_res
     assert backend.step_calls == 0
 
 
-def test_samples_older_than_the_pair_stepped_at_the_reset_end_never_step_after_it() -> None:
+def test_samples_stepped_during_the_reset_never_step_again_after_it() -> None:
     contract = _contract(12)
     backend = _DeterministicEchoBackend(contract)
     published: list[JointState] = []
@@ -360,7 +359,7 @@ def test_samples_older_than_the_pair_stepped_at_the_reset_end_never_step_after_i
     _step_at(engine, contract, 31.312)
     assert engine.step_unpaired() is None
     _step_at(engine, contract, 31.332)
-    assert [stamp_sec(stamp_tuple(out)) for out in published] == pytest.approx([31.292, 31.312, 31.332])
+    assert [stamp_sec(stamp_tuple(out)) for out in published] == pytest.approx([31.272, 31.292, 31.312, 31.332])
     assert backend.reset_calls == resets
 
 
@@ -459,3 +458,105 @@ def test_a_velocity_command_is_clipped_to_the_command_range() -> None:
     engine.on_cmd_vel(cmd)
     _step_at(engine, contract, 1.00)
     assert tuple(backend.seen_states[-1].cmd_vel) == pytest.approx((0.5, -0.3, 0.1))
+
+
+def _commanded(engine: PolicyStepEngine, contract: PolicyContract, backend: _DeterministicEchoBackend, start_s: float, steps: int) -> list[float]:
+    for i in range(steps):
+        _step_at(engine, contract, start_s + i * contract.control_dt_s)
+    return [state.cmd_vel[0] for state in backend.seen_states[-steps:]]
+
+
+def test_the_applied_command_moves_to_the_wanted_one_at_the_acceleration_limit() -> None:
+    contract = _contract(n_joints=12, control_dt_s=0.02)
+    backend = _DeterministicEchoBackend(contract)
+    accelerations = (1.0, 1.0, 1.0)
+    engine = PolicyStepEngine(contract=contract, backend=backend, cmd_vel_accelerations=accelerations)
+    step = accelerations[0] * contract.control_dt_s
+    _, _, cmd = _tick_pair(contract, 1.00, vx=0.1)
+    engine.on_cmd_vel(cmd)
+    rising = _commanded(engine, contract, backend, 1.00, 8)
+    assert rising == pytest.approx([min(step * (i + 1), 0.1) for i in range(8)])
+    engine.on_cmd_vel(Twist())
+    falling = _commanded(engine, contract, backend, 1.16, 8)
+    assert falling == pytest.approx([max(0.1 - step * (i + 1), 0.0) for i in range(8)])
+
+
+def test_the_reset_keeps_the_policy_stepping_and_ramps_to_zero() -> None:
+    contract = _contract(n_joints=12, control_dt_s=0.02)
+    backend = _DeterministicEchoBackend(contract)
+    accelerations = (1.0, 1.0, 1.0)
+    engine = PolicyStepEngine(contract=contract, backend=backend, cmd_vel_accelerations=accelerations)
+    _, _, cmd = _tick_pair(contract, 1.00, vx=0.1)
+    engine.on_cmd_vel(cmd)
+    _commanded(engine, contract, backend, 1.00, 10)
+    engine.on_reset_start(sim_time_sec=1.19)
+    engine.on_cmd_vel(cmd)
+    during = _commanded(engine, contract, backend, 1.20, 8)
+    step = accelerations[0] * contract.control_dt_s
+    assert during == pytest.approx([max(0.1 - step * (i + 1), 0.0) for i in range(8)])
+    assert backend.reset_calls == 0
+
+
+def test_the_reset_end_leaves_no_rest_of_the_ramp() -> None:
+    contract = _contract(n_joints=12, control_dt_s=0.02)
+    backend = _DeterministicEchoBackend(contract)
+    engine = PolicyStepEngine(contract=contract, backend=backend, cmd_vel_accelerations=(1.0, 1.0, 1.0))
+    _, _, cmd = _tick_pair(contract, 1.00, vx=0.1)
+    engine.on_cmd_vel(cmd)
+    _commanded(engine, contract, backend, 1.00, 10)
+    engine.on_reset_start(sim_time_sec=1.19)
+    _step_at(engine, contract, 1.20)
+    engine.on_reset_end()
+    assert backend.reset_calls == 1
+    _step_at(engine, contract, 1.22)
+    assert tuple(backend.seen_states[-1].cmd_vel) == (0.0, 0.0, 0.0)
+
+
+def test_a_teleport_during_the_reset_holds_the_standing_pose_from_the_jump_on() -> None:
+    contract = _contract(n_joints=12, control_dt_s=0.02)
+    backend = _DeterministicEchoBackend(contract)
+    published: list[JointState] = []
+    engine = PolicyStepEngine(contract=contract, backend=backend, on_publish=published.append)
+    engine.on_reset_start(sim_time_sec=2.00)
+    _step_at(engine, contract, 2.02)
+    engine.on_teleport(2.03)
+    for stamp_s in (2.04, 2.06, 2.08):
+        js, imu, _ = _tick_pair(contract, stamp_s)
+        engine.on_joint_state(js)
+        engine.on_imu(imu)
+    assert backend.step_calls == 1
+    assert [stamp_sec(stamp_tuple(out)) for out in published] == pytest.approx([2.02, 2.04])
+    assert list(published[-1].position) == pytest.approx(list(contract.default_angles))
+    engine.on_reset_end()
+    _step_at(engine, contract, 2.10)
+    assert backend.step_calls == 1
+
+
+def test_a_teleport_outside_a_reset_resets_the_backend_and_the_command() -> None:
+    contract = _contract(n_joints=12, control_dt_s=0.02)
+    backend = _DeterministicEchoBackend(contract)
+    engine = PolicyStepEngine(contract=contract, backend=backend, cmd_vel_accelerations=(1.0, 1.0, 1.0))
+    _, _, cmd = _tick_pair(contract, 3.00, vx=0.1)
+    engine.on_cmd_vel(cmd)
+    _commanded(engine, contract, backend, 3.00, 10)
+    engine.on_teleport(3.19)
+    engine.on_cmd_vel(Twist())
+    _step_at(engine, contract, 3.20)
+    assert backend.reset_calls == 1
+    assert tuple(backend.seen_states[-1].cmd_vel) == (0.0, 0.0, 0.0)
+
+
+def test_a_base_past_its_fall_tilt_holds_the_standing_pose_during_the_reset() -> None:
+    contract = _contract(n_joints=12, control_dt_s=0.02)
+    backend = _DeterministicEchoBackend(contract)
+    published: list[JointState] = []
+    fall_tilt = (0.8, 0.8)
+    engine = PolicyStepEngine(contract=contract, backend=backend, on_publish=published.append, fall_tilt=fall_tilt)
+    engine.on_reset_start(sim_time_sec=4.00)
+    js, imu, _ = _tick_pair(contract, 4.02)
+    roll = fall_tilt[0] + 0.1
+    imu.orientation.x, imu.orientation.w = math.sin(roll / 2), math.cos(roll / 2)
+    engine.on_joint_state(js)
+    engine.on_imu(imu)
+    assert backend.step_calls == 0
+    assert list(published[-1].position) == pytest.approx(list(contract.default_angles))

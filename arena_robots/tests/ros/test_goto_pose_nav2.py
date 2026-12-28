@@ -474,6 +474,17 @@ class TestGotoPoseHandlerNav2StraightMoves:
         assert len(servers["drive_on_heading"].goals) == 1
         assert servers["drive_on_heading"].goals[0].target.x == pytest.approx(0.5)
 
+    @pytest.mark.parametrize("base_x", [1.0, 2.0])
+    def test_straight_move_publishes_its_line_as_the_plan(self, goto_rig, base_x):
+        from nav_msgs.msg import Path
+
+        plans = []
+        goto_rig.peer.create_subscription(Path, f"{goto_rig.namespace}/plan", plans.append, 1)
+        self._drive(goto_rig, base_x, target_x=1.5, pose_tolerance=0.05, yaw_tolerance=0.05)
+        until(lambda: plans, "plan of the straight move")
+        assert [pose.pose.position.x for pose in plans[0].poses] == pytest.approx([base_x, 1.5])
+        assert plans[0].header.frame_id == plans[0].poses[-1].header.frame_id
+
     def test_goal_beside_a_turned_base_goes_to_nav2(self, goto_rig):
         _, nav2, servers = self._drive(goto_rig, 1.0, target_x=1.5, base_yaw=1.5707963, pose_tolerance=0.05)
         assert nav2.received == 1

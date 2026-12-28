@@ -28,6 +28,8 @@ whose bringup passes true.
 | `reset_end_topic` | `""` | Episode reset end, empty is `<env>/reset_end` |
 | `cmd_vel_timeout_s` | `0.5` | Sim seconds after the last `cmd_vel` at which the command drops to zero |
 | `cmd_vel_limits` | `[]` | Range the command is clipped to: linear, lateral and angular min and max (6 values), unclipped when empty |
+| `cmd_vel_accelerations` | `[]` | Linear, lateral and angular acceleration the applied command moves at towards the wanted one (3 values), unlimited when empty |
+| `fall_tilt` | `[]` | Roll and pitch in rad past which the base has fallen (2 values), never when empty |
 
 Topics are relative to the robot namespace. `<env>` is the namespace above the
 robot's, without a trailing `/arena_env_node`.
@@ -38,6 +40,7 @@ robot's, without a trailing `/arena_env_node`.
 | `imu_topic` | `sensor_msgs/Imu` | in |
 | `cmd_vel` | `geometry_msgs/Twist` | in, `linear.x`, `linear.y` and `angular.z` are the command |
 | `reset_start_topic`, `reset_end_topic` | `std_msgs/Empty` | in |
+| `teleport` | `std_msgs/Header` | in, the sim time of a jump of the robot |
 | `joint_commands_topic` | `std_msgs/Float64MultiArray` | out, targets in the order of the contract's `joint_names` |
 | `legged/action` | `sensor_msgs/JointState` | out, the same targets by name, stamped with the IMU sample they answer |
 | `legged/missed_deadlines` | `std_msgs/UInt64` | out, on change and every wall second |
@@ -53,9 +56,16 @@ whose inference took longer than `control_dt_s` of wall time.
 Once a matching joint state and IMU pair has arrived, the runner registers `legged/action`
 as a hard lockstep channel named `legged_action` at period `control_dt_s` with the
 arena_runtime lockstep register service. Until then it warns every 10 s naming both input
-topics. `reset_start` sends the contract's `default_angles` to `joint_commands_topic`,
-resets the backend and drops every sample stamped before the reset. `reset_end` steps on
-the newest pair stamped after the reset began, else holds the `default_angles`. A backward jump of the sim clock resets the backend. A
+topics. The bringup fills `cmd_vel_limits` and `cmd_vel_accelerations` from the
+caps' `mobile.limits` and `fall_tilt` from `mobile.fall`, and the applied command moves
+towards the wanted one at most at those accelerations on every step, a zero included.
+`reset_start` drops every sample stamped before the reset and commands zero until
+`reset_end`, while the policy keeps balancing. During the reset, samples from a `teleport`
+stamp on and samples of a base past `fall_tilt` hold the `default_angles` until
+`reset_end`. Outside a reset a `teleport` resets the backend and the applied command.
+`reset_end` resets the backend and the applied command, then steps on the newest pair
+stamped after the reset began, else holds the `default_angles`. A backward jump of the sim
+clock resets the backend. A
 backend failure, a wrong target set or a non-finite target is fatal, and after one the
 node deregisters its lockstep channel as it shuts down.
 
@@ -69,9 +79,16 @@ node deregisters its lockstep channel as it shuts down.
 | `imu_topic` | `imu/data` | IMU input (`sensor_msgs/Imu`) |
 | `cloud_topic` | `mid360/points` | Cloud input (`sensor_msgs/PointCloud2`) |
 | `scan_topic` | `scan` | Scan output (`sensor_msgs/LaserScan`) |
+| `filtered_cloud_topic` | `mid360/points_filtered` | Cloud output without the returns above the self footprint (`sensor_msgs/PointCloud2`) |
+| `self_footprint` | `[]` | Polygon `x0, y0, x1, y1, ...` in `base_frame`, the bringup passes the robot's padded footprint, empty drops nothing |
+| `self_extent` | `[]` | Lowest and highest z of the body in `base_frame`, the bringup passes the body cap's extent, empty drops nothing |
 
 Each cloud is moved into `base_frame` by TF and leveled by the roll and pitch of the IMU
-sample closest to its stamp. A cloud without an IMU sample within 0.1 s is dropped. Points
+sample closest to its stamp. A cloud without an IMU sample within 0.1 s is dropped. Returns
+whose `base_frame` x and y lie inside `self_footprint` and whose z lies within `self_extent`
+hit the robot's own body (a head lidar sees the legs and arms) and are dropped from the scan
+and from the filtered cloud, which keeps the input's fields in one unorganized row. Returns
+over the footprint but above or below the body (a ceiling, an overhang) stay. Points
 0.10 to 1.40 m above the floor and 0.1 to 40 m horizontally from the base frame origin are
 binned into 1080 beams over a full turn (`angle_min` 0), each beam the nearest point or
 40 m without one.

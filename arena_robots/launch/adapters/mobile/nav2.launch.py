@@ -10,6 +10,7 @@ from arena_robots.nav2 import nav2_cfg, nav2_parameter_file, nav2_substitutions
 from launch import LaunchDescription, SomeSubstitutionsType
 from launch.actions import GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.logging import get_logger
 from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import ComposableNodeContainer, Node, SetRemap
 from launch_ros.descriptions import ComposableNode, ParameterFile
@@ -43,7 +44,7 @@ def generate_launch_description():
     ld_items = []
     LaunchArgument.auto_append(ld_items)
 
-    LaunchArgument('robot', description='Robot model name.')
+    robot = LaunchArgument('robot', description='Robot model name.')
     arena_env_node = LaunchArgument('arena_env_node', default_value='', description='Name of the env node whose map and services the robot uses.')
     env_namespace = LaunchArgument('env_namespace', default_value='', description='ROS namespace of the env the robot belongs to.')
     namespace = LaunchArgument('namespace', description='ROS namespace of the robot.')
@@ -112,12 +113,13 @@ def generate_launch_description():
         is_composed = composition.substitution.perform(context).lower() == 'true'
 
         planner_server = Server('nav2_planner', 'planner_server')
+        cmd_vel_out = 'cmd_vel_sink' if is_train_mode else 'cmd_vel_monitored'
+        monitored = bool(YAMLFileSubstitution(substitutions).perform_load(context)['collision_sources'])
 
         if is_planner_only:
             lifecycle_nodes = ['planner_server']
             servers = [planner_server]
         else:
-            lifecycle_nodes = full_lifecycle_nodes
             servers = [
                 Server('nav2_controller', 'controller_server', remappings=(('cmd_vel', 'cmd_vel_nav'),)),
                 Server('nav2_smoother', 'smoother_server'),
@@ -125,10 +127,16 @@ def generate_launch_description():
                 Server('nav2_behaviors', 'behavior_server', remappings=(('cmd_vel', 'cmd_vel_nav'),)),
                 Server('nav2_bt_navigator', 'bt_navigator'),
                 Server('nav2_waypoint_follower', 'waypoint_follower'),
-                Server('nav2_velocity_smoother', 'velocity_smoother', remappings=(('cmd_vel', 'cmd_vel_nav'), ('smoothed_cmd_vel', 'cmd_vel_smoothed'))),
-                Server('nav2_collision_monitor', 'collision_monitor', parameters=({'cmd_vel_out_topic': 'cmd_vel_sink' if is_train_mode else 'cmd_vel_monitored'},)),
-                Server('nav2_collision_monitor', 'collision_detector'),
+                Server('nav2_velocity_smoother', 'velocity_smoother', remappings=(('cmd_vel', 'cmd_vel_nav'), ('smoothed_cmd_vel', 'cmd_vel_smoothed'), *(() if monitored else (('cmd_vel_smoothed', cmd_vel_out),)))),
             ]
+            if monitored:
+                servers += [
+                    Server('nav2_collision_monitor', 'collision_monitor', parameters=({'cmd_vel_out_topic': cmd_vel_out},)),
+                    Server('nav2_collision_monitor', 'collision_detector'),
+                ]
+            else:
+                get_logger('nav2').warning(f'{robot.substitution.perform(context)} has no lidar or other ranging sensor: Nav2 will not see or stop for obstacles, only what is on the map')
+            lifecycle_nodes = [name for name in full_lifecycle_nodes if name in {s.name for s in servers}]
 
         if slam:
             lifecycle_nodes = ['slam_toolbox', *lifecycle_nodes]

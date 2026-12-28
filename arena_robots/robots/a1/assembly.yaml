@@ -3,13 +3,13 @@ prefix: ""
 mounts:
   top:
     parent: trunk
-    xyz: [0.0, 0.0, 0.083]
+    xyz: [0.0, 0.0, 0.057]
     rpy: [0, 0, 0]
     accepts: [lidar]
     frame: lidar
   face:
     parent: trunk
-    xyz: [0.271, 0.0125, 0.0167]
+    xyz: [0.2665, 0.0051, 0.0225]
     rpy: [0, 0, 0]
     accepts: [camera]
 defaults:

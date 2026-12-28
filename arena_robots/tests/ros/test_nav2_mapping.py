@@ -116,11 +116,11 @@ def test_slam_maps_from_the_lidar_and_leaves_the_tf_to_the_simulator():
     assert params["use_scan_matching"] is False
 
 
-def _managed(mapping: str, *, planner_only: str = "true", composition: str = "false") -> list[str]:
+def _managed(mapping: str, *, planner_only: str = "true", composition: str = "false", sensors: bool = False, train_mode: str = "true") -> list[str]:
     from launch.substitutions import TextSubstitution
     from launch_ros.actions import Node
 
-    entities, context = _entities(mapping, planner_only=planner_only, composition=composition)
+    entities, context = _entities(mapping, planner_only=planner_only, composition=composition, sensors=sensors, train_mode=train_mode)
     manager = _node(entities, "lifecycle_manager")
     assert isinstance(manager, Node)
     manager._perform_substitutions(context)
@@ -199,7 +199,7 @@ def _all_params(node: object, context: object, name: str) -> dict:
 
 
 def _collision_out(train_mode: str, params_overlay: str = "") -> str:
-    entities, context = _entities("static", planner_only="false", train_mode=train_mode, params_overlay=params_overlay)
+    entities, context = _entities("static", planner_only="false", train_mode=train_mode, params_overlay=params_overlay, sensors=True)
     return _all_params(_node(entities, "collision_monitor"), context, "collision_monitor")["cmd_vel_out_topic"]
 
 
@@ -215,6 +215,20 @@ def test_an_overlay_cannot_put_collision_monitor_on_the_public_cmd_vel(tmp_path)
     overlay = tmp_path / "overlay.yaml"
     overlay.write_text(yaml.safe_dump({"collision_monitor": {"ros__parameters": {"cmd_vel_out_topic": "cmd_vel"}}, "substitutions": {"cmd_vel_out_topic": "cmd_vel"}}))
     assert _collision_out("false", str(overlay)) == "cmd_vel_monitored"
+
+
+@pytest.mark.parametrize(("train_mode", "out"), [("false", "cmd_vel_monitored"), ("true", "cmd_vel_sink")])
+def test_a_robot_without_a_ranging_sensor_runs_nav2_without_the_collision_monitor(train_mode, out):
+    separate = _separate(*_entities("static", planner_only="false", train_mode=train_mode))
+    managed = _managed("static", planner_only="false", train_mode=train_mode)
+    assert not {"collision_monitor", "collision_detector"} & {*separate, *managed}
+    assert dict(separate["velocity_smoother"].expanded_remapping_rules or [])["cmd_vel_smoothed"] == out
+
+
+def test_a_robot_with_a_ranging_sensor_keeps_its_velocity_smoother_on_the_collision_monitor():
+    separate = _separate(*_entities("static", planner_only="false", train_mode="false", sensors=True))
+    assert "cmd_vel_smoothed" not in dict(separate["velocity_smoother"].expanded_remapping_rules or [])
+    assert {"collision_monitor", "collision_detector"} <= set(separate)
 
 
 def _helpers(**kwargs: object) -> dict:
@@ -280,7 +294,7 @@ def _separate(entities: list, context: object) -> dict:
 
 @pytest.mark.parametrize("train_mode", ["false", "true"])
 def test_the_container_holds_the_servers_and_their_manager_with_the_remaps_of_the_separate_nodes(train_mode):
-    managed = _managed("static", planner_only="false")
+    managed = _managed("static", planner_only="false", sensors=True)
     separate = _separate(*_entities("static", planner_only="false", train_mode=train_mode, sensors=True))
     requests = _load_requests(*_entities("static", planner_only="false", train_mode=train_mode, composition="true", sensors=True))
     assert list(requests) == [*managed, MANAGER]
@@ -302,7 +316,7 @@ def test_a_component_gets_the_parameters_of_the_separate_node(train_mode):
     from rclpy.parameter import parameter_value_to_python
 
     entities, context = _entities("static", planner_only="false", train_mode=train_mode, sensors=True)
-    separate = {name: _all_params(node, context, name) for name, node in _separate(entities, context).items() if name in {*_managed("static", planner_only="false"), MANAGER}}
+    separate = {name: _all_params(node, context, name) for name, node in _separate(entities, context).items() if name in {*_managed("static", planner_only="false", sensors=True), MANAGER}}
     requests = _load_requests(*_entities("static", planner_only="false", train_mode=train_mode, composition="true", sensors=True))
     assert set(requests) == set(separate)
     for name, request in requests.items():
@@ -336,7 +350,7 @@ def test_composed_servers_and_their_costmaps_keep_their_log_levels():
     from launch.substitutions import TextSubstitution
     from launch_ros.actions import ComposableNodeContainer
 
-    entities, context = _entities("static", planner_only="false", composition="true", log_level="{**/planner_server:info, **/collision_monitor:debug, error}")
+    entities, context = _entities("static", planner_only="false", composition="true", sensors=True, log_level="{**/planner_server:info, **/collision_monitor:debug, error}")
     (container,) = [n for n in _launch_nodes(entities) if isinstance(n, ComposableNodeContainer)]
     container._perform_substitutions(context)
     words = ["".join(s.text for s in part) for part in container.cmd if all(isinstance(s, TextSubstitution) for s in part)]

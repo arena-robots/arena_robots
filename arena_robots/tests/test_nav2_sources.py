@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import inspect
 import math
 from pathlib import Path
 
+import attrs
 import launch
 import pytest
 import yaml
@@ -10,6 +12,7 @@ from arena_bringup.substitutions import YAMLMergeSubstitution
 from arena_rclpy_mixins.yaml_replace import YAMLReplacer
 from arena_robots.bringup.mobile.nav2 import Nav2Bringup
 from arena_robots.nav2 import (
+    BASE_ABOVE_FLOOR,
     SensorsDerivedYAML,
     compile_sensors_to_collision_monitor,
     compile_sensors_to_nav2,
@@ -17,7 +20,7 @@ from arena_robots.nav2 import (
     split_planar_sensors,
 )
 from arena_robots.Robot import RobotIdentifier
-from arena_robots.Sensor import SensorSpec, SensorType
+from arena_robots.Sensor import SensorSpec, SensorType, navigated
 from arena_robots.sensor_geometry import SensorGeometry
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
@@ -70,6 +73,52 @@ def test_collision_pointcloud_drops_returns_at_sensor_min_range():
     sources = compile_sensors_to_collision_monitor(_lidar_spec("lidar", "gpu_lidar"), {"gpu_lidar": _LIDAR_3D})
     assert sources["lidar"] == {"type": "scan", "topic": "ns/lidar"}
     assert sources["lidar_points"]["min_range"] == pytest.approx(0.09)
+
+
+def test_collision_pointcloud_of_a_bringup_on_a_base_above_the_floor_spans_the_floor_to_just_over_the_body():
+    cleaned = [attrs.evolve(spec, bringup=True) for spec in _lidar_spec("lidar", "gpu_lidar")]
+    sources = compile_sensors_to_collision_monitor(cleaned, {"gpu_lidar": _LIDAR_3D}, base_height=1.0, body_top=0.75, floor_clearance=0.1, headroom=0.1)
+    assert (sources["lidar_points"]["min_height"], sources["lidar_points"]["max_height"]) == pytest.approx((-0.9, 0.85))
+
+
+def test_collision_pointcloud_with_the_robot_body_in_it_keeps_its_band_on_legs():
+    sources = compile_sensors_to_collision_monitor(_lidar_spec("lidar", "gpu_lidar"), {"gpu_lidar": _LIDAR_3D}, base_height=1.0, body_top=0.75, floor_clearance=0.1, headroom=0.1)
+    assert (sources["lidar_points"]["min_height"], sources["lidar_points"]["max_height"]) == pytest.approx((0.1, 2.0))
+
+
+def test_collision_pointcloud_of_a_base_on_the_floor_keeps_its_band():
+    cleaned = [attrs.evolve(spec, bringup=True) for spec in _lidar_spec("lidar", "gpu_lidar")]
+    sources = compile_sensors_to_collision_monitor(cleaned, {"gpu_lidar": _LIDAR_3D}, base_height=0.13, body_top=0.4, floor_clearance=0.1, headroom=0.1)
+    assert (sources["lidar_points"]["min_height"], sources["lidar_points"]["max_height"]) == pytest.approx((0.1, 2.0))
+
+
+@pytest.mark.parametrize(("robot", "body_band"), [("h1", True), ("a1", False), ("go1", False), ("jackal", False), ("husky", False), ("p3at", False)])
+def test_a_robot_collision_cloud_band_follows_its_standing_height_and_its_own_body(robot: str, body_band: bool):
+    pytest.importorskip("xacro", reason="xacro CLI required to render URDF")
+    view = RobotIdentifier(robot).resolve_sync()
+    base_height, top = view.model_params.z_offset, view.effective_caps({}).body.extent[1]
+    cleaned = {spec.name for spec in navigated(view.effective_sensors({})) if spec.bringup}
+    defaults = {name: p.default for name, p in inspect.signature(compile_sensors_to_collision_monitor).parameters.items()}
+    derived = yaml.safe_load(Path(_derived_file(robot)).read_text())
+    clouds = {name: source for name, source in derived["collision_sources_dict"].items() if source["type"] == "pointcloud"}
+    assert clouds
+    assert any(name in cleaned for name in clouds) is body_band
+    for name, source in clouds.items():
+        expected = (defaults["floor_clearance"] - base_height, top + defaults["headroom"]) if name in cleaned and base_height > BASE_ABOVE_FLOOR else (defaults["pointcloud_min_height"], defaults["pointcloud_max_height"])
+        assert (source["min_height"], source["max_height"]) == pytest.approx(expected)
+
+
+@pytest.mark.requires_installed("rbsummit", "lidar/robosense_helios_16p")
+def test_the_collision_monitor_reads_a_lidar_that_sees_its_own_robot_past_the_robot():
+    pytest.importorskip("xacro")
+    derived = yaml.safe_load(Path(_derived_file("rbsummit")).read_text())
+    (name,) = derived["collision_sources"]
+    source = derived["collision_sources_dict"][name]
+    assert source["type"] == "pointcloud"
+    assert 0.4 < source["min_range"] < 0.5
+    for costmap in derived["observation_sources_dict_global"].values():
+        assert costmap["obstacle_min_range"] == costmap["raytrace_min_range"] == source["min_range"]
+    assert set(yaml.safe_load(Path(_derived_file("jackal")).read_text())["collision_sources"]) >= {"lidar"}
 
 
 def _stvl(specs: list[SensorSpec], geometry: dict[str, SensorGeometry], default_range: float) -> dict:

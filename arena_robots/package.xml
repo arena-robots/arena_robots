@@ -53,7 +53,6 @@
   <exec_depend>spatio_temporal_voxel_layer</exec_depend>
 
   <exec_depend>arena_swerve_controller</exec_depend>
-  <exec_depend>arena_omni_drive_controller</exec_depend>
 
   <exec_depend>irobot_create_description</exec_depend>
 
@@ -67,7 +66,10 @@
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>ros_gz_interfaces</exec_depend>
 
+  <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>behaviortree_cpp</test_depend>
+  <test_depend>nav2_behavior_tree</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>python3-hypothesis</test_depend>
 

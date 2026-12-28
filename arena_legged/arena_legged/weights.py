@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 from arena_planners.weights import ChecksumError as _PlannersChecksumError
-from arena_planners.weights import Fetched, ManifestError, cache_root, fetch, manifest_path, read, sha256_file
+from arena_planners.weights import Fetched, FetchError, ManifestError, cache_root, fetch, manifest_path, read, sha256_file
 
 
 class ChecksumError(_PlannersChecksumError, ValueError):
@@ -43,8 +43,11 @@ def resolve_weights(key: str, manifest_dir: Path | None = None, cache: Path | No
         manifest_path(Path(scratch)).write_text(yaml.safe_dump({"files": [item]}))
         try:
             list(fetch(Path(scratch), cache=target_cache))
-        except _PlannersChecksumError as exc:
-            raise ChecksumError(str(exc)) from exc
+        except FetchError as exc:
+            ((_, error),) = exc.failures
+            if isinstance(error, _PlannersChecksumError):
+                raise ChecksumError(str(error)) from exc
+            raise
         resolved = (Path(scratch) / entry.dest).resolve()
     if not resolved.is_relative_to(target_cache):
         raise ValueError(f"Resolved weights path {resolved} escapes cache root {target_cache}")

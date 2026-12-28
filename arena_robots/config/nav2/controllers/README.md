@@ -35,6 +35,10 @@ sampling MPPI needs to reach the robot's top speed (`${mppi_time_steps}`,
 (`${pursuit_min_lookahead}`, `${pursuit_max_lookahead}`, `${pursuit_lookahead_time}`)
 and the curve radius below which it slows down (`${pursuit_slowdown_radius}`).
 
+`dwb` drops every path on which the robot's footprint meets an obstacle or unknown space
+(`ObstacleFootprint`). Its obstacle score comes from the cost at the robot's center alone
+(`BaseObstacle`).
+
 ### `controller.launch.py` (optional side-car)
 
 If a controller needs extra nodes alongside `controller_server` (a message bridge, a
