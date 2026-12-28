@@ -32,10 +32,10 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "numpy" },
-    { name = "onnxruntime", specifier = ">=1.26.0" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=7" },
-    { name = "pyyaml" },
+    { name = "numpy", specifier = "~=2.5" },
+    { name = "onnxruntime", specifier = "~=1.32" },
+    { name = "pytest", marker = "extra == 'test'", specifier = "~=9.2" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
     { name = "torch", specifier = "~=2.15.0" },
 ]
 provides-extras = ["test"]
@@ -53,8 +53,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "attrs" },
-    { name = "numpy" },
-    { name = "pyyaml" },
+    { name = "numpy", specifier = "~=2.5" },
+    { name = "pyyaml", specifier = ">=6.0,<7" },
 ]
 
 [[package]]
