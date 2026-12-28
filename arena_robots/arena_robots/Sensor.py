@@ -106,6 +106,8 @@ def _grouped_sensors(
             sensor_type, anchor = 'imu', outputs['imu']
         elif 'contact' in outputs:
             sensor_type, anchor = 'contact', outputs['contact']
+        elif set(outputs) == {'pointcloud'} and outputs['pointcloud'].endswith('/points'):
+            sensor_type, anchor = 'gpu_lidar', outputs['pointcloud'].removesuffix('/points')
         else:
             print(f"[sensor_topics] {sensor_name!r}: no anchor topic among {sorted(outputs)}", file=sys.stderr)
             continue
