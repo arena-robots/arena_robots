@@ -51,6 +51,7 @@ PURSUIT_SLOWDOWN_RADIUS_TIME = 1.8  # s
 
 _CLEARING_SUFFIX = "_clearing"
 _VOLUMETRIC_MAX_OBSTACLE_HEIGHT = 0.8
+BASE_ABOVE_FLOOR = 0.2
 _STVL_X_FORWARD_FRUSTUM = 1
 _STVL_FULL_TURN = 6.29
 
@@ -209,24 +210,30 @@ def compile_sensors_to_collision_monitor(
     pointcloud_min_height: float = 0.1,
     pointcloud_max_height: float = 2.0,
     min_range_margin: float = 0.01,
+    base_height: float = 0.0,
+    body_top: float | None = None,
+    floor_clearance: float = 0.1,
+    headroom: float = 0.1,
 ) -> dict[str, dict[str, typing.Any]]:
-    """Compile SensorSpec entries into collision_monitor source shape.
+    """Compile SensorSpec entries into collision_monitor source shape, a bringup's cloud without the robot's own body kept from `floor_clearance` above the floor to `headroom` over `body_top` when the base frame stands `base_height` above the floor, more than BASE_ABOVE_FLOOR, as on legs and not on wheels.
 
     Unlike costmap observation sources (`data_type: LaserScan|PointCloud2`), collision
     monitor sources declare `type: scan|pointcloud` and fall back to scan when the key
     is missing, silently subscribing pointcloud topics with the wrong message type.
     """
+    body_band = (floor_clearance - base_height, body_top + headroom) if body_top is not None and base_height > BASE_ABOVE_FLOOR else None
     out: dict[str, dict[str, typing.Any]] = {}
     for spec in sensors:
         type_str = spec.type.value if isinstance(spec.type, SensorType) else str(spec.type)
         if type_str == SensorType.LASERSCAN.value:
             out[spec.name] = {"type": "scan", "topic": spec.topic}
         elif type_str == SensorType.POINTCLOUD.value:
+            low, high = body_band if body_band is not None and spec.bringup else (pointcloud_min_height, pointcloud_max_height)
             source: dict[str, typing.Any] = {
                 "type": "pointcloud",
                 "topic": spec.topic,
-                "min_height": pointcloud_min_height,
-                "max_height": pointcloud_max_height,
+                "min_height": low,
+                "max_height": high,
             }
             shape = geometry.get(spec.sensor or spec.name)
             if shape is not None and shape.min_range > 0.0:
@@ -277,7 +284,7 @@ class SensorsDerivedYAML(YAMLFileSubstitution):
         max_range = mobile.laser.range if mobile.laser is not None else _DEFAULT_LIDAR_RANGE
 
         entries = json.loads(launch.utilities.perform_substitutions(context, self._sensors_json))
-        sensors = [SensorSpec(name=d['name'], type=d['type'], topic=d['topic'], frame=d.get('frame', ''), sensor=d.get('sensor')) for d in entries]
+        sensors = [SensorSpec(name=d['name'], type=d['type'], topic=d['topic'], frame=d.get('frame', ''), sensor=d.get('sensor'), bringup=d.get('bringup', False)) for d in entries]
         geometry = {d['sensor']: SensorGeometry(**d['geometry']) for d in entries if d.get('geometry')}
 
         planar, volumetric = split_planar_sensors(sensors, geometry)
@@ -315,7 +322,8 @@ class SensorsDerivedYAML(YAMLFileSubstitution):
             extra_per_source={'observation_persistence': g_persistence},
         )
 
-        collision_sources = compile_sensors_to_collision_monitor(sensors, geometry)
+        body_top = mobile.raw.get('body_top')
+        collision_sources = compile_sensors_to_collision_monitor(sensors, geometry, base_height=float(mobile.raw.get('base_height', 0.0)), body_top=None if body_top is None else float(body_top))
 
         derived = {
             **({} if mobile.laser is None else {'slam_range': max_range}),

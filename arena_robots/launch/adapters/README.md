@@ -81,12 +81,18 @@ A robot without a finite linear acceleration limit, or with a top speed below `v
 hearing overlay points the controller at `hearing/speed_limit`, so with it only the `collision_monitor`
 cap applies.
 
+`collision_monitor` counts cloud points from 0.1 m to 2.0 m over the base frame. On a robot whose base frame
+stands more than `BASE_ABOVE_FLOOR` (0.2 m) above the floor (`z_offset`), a cloud its bringup publishes
+without the robot's own body (a humanoid's `<mount>_points_filtered`) counts from 0.1 m over the floor to
+0.1 m over the highest point of the body (`body.extent`), so a ceiling over a humanoid's head does not stop
+it. A cloud that still holds the robot's body keeps the band over the base frame.
+
 `base_frame` is the robot's effective `body.base_frame`, passed by `Nav2Bringup` and `DrlBringup`.
 
 `mobile_caps` and `sensors_json` are required. `mobile_caps` is the effective `mobile` cap of the
 instance, written by `Nav2Bringup` and `DrlBringup` (`Bringup.planner_launch_arguments`) to the
 content-addressed temp YAML `arena_robots/mobile_caps_<sha256>.yaml` in the temp dir, with the laser block
-of the rendered URDF. `sensors_json` is the instance's effective sensors with their URDF geometry, the only
+and, for a base frame above floor level, its `base_height` (`z_offset`) and the `body_top` of the rendered URDF. `sensors_json` is the instance's effective sensors with their URDF geometry, the only
 source of the costmap observation sources. [`global_planner/nav2.launch.py`](../global_planner/nav2.launch.py)
 forwards both arguments to this file.
 

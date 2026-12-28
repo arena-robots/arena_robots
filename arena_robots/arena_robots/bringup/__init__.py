@@ -101,8 +101,14 @@ class Bringup(ABC):
         sensors = navigated(self.robot.effective_sensors(self.parts, frames=self.caps.frames or None))
         controller = self.robot.drive_controller()
         wheelbase = None if controller is None else urdf_facts.wheelbase(self.caps.rendered_urdf(), controller[1], controller[2])
+        base_height = self.robot.model_params.z_offset
+        extent = self.caps.body.extent if base_height else None
+        heights = {} if not base_height else {"base_height": base_height, **({} if extent is None else {"body_top": extent[1]})}
         return {
-            "mobile_caps": self._temp_yaml("mobile_caps", {**self.caps.mobile.raw, **({} if laser is None else {"laser": laser}), **({} if wheelbase is None else {"wheelbase": wheelbase})}),
+            "mobile_caps": self._temp_yaml(
+                "mobile_caps",
+                {**self.caps.mobile.raw, **({} if laser is None else {"laser": laser}), **({} if wheelbase is None else {"wheelbase": wheelbase}), **heights},
+            ),
             "sensors_json": json.dumps(
                 [
                     {
@@ -111,6 +117,7 @@ class Bringup(ABC):
                         "topic": s.topic,
                         "frame": s.frame,
                         "sensor": s.sensor,
+                        "bringup": s.bringup,
                         "geometry": attrs.asdict(geometry[s.sensor]) if s.sensor in geometry else None,
                     }
                     for s in sensors
