@@ -2,7 +2,7 @@
 
 The robotemi temi (v3) telepresence robot, built from primitives since no upstream URDF exists.
 
-Published figures it follows ([robotemi.com/specs](https://robotemi.com/specs)): approx. 1.0 m tall, 0.35 m wide, 0.45 m deep, 12 kg, 1 m/s top speed, differential drive on two hub wheels, 360 degree lidar in the base, depth and RGB cameras, IMU.
+Published figures it follows ([robotemi.com](https://www.robotemi.com/product/temi/)): approx. 1.0 m tall, 0.35 m wide, 0.45 m deep, 12 kg, 1 m/s top speed, differential drive on two hub wheels, 360 degree lidar in the base, depth and RGB cameras, IMU.
 
 Estimated from photos, not from a spec sheet: wheel radius (0.06 m) and track (0.28 m), caster placement, the column, torso and screen geometry, the screen tilt (0.5 rad, fixed), sensor heights, and the angular limit (1.5 rad/s).
 

@@ -1,5 +1,5 @@
 mobile:
-  source: https://www.w-technika.cz/out/media/Unitree%20robot%20specification.pdf
+  source: https://www.mybotshop.de/Datasheet/Unitree_A1_Quick_Start_Guide.pdf
   odom_frame: odom
   climbs: [stairs]
 
