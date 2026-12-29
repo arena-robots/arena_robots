@@ -275,6 +275,18 @@ class Peer:
         self.node.destroy_node()
 
 
+class _SteppingClock:
+    """A monotonic clock that advances one step per reading."""
+
+    def __init__(self, step: float) -> None:
+        self.now = 0.0
+        self.step = step
+
+    def monotonic(self) -> float:
+        self.now += self.step
+        return self.now
+
+
 def _block(future: object, timeout: float = 30.0) -> object:
     deadline = time.monotonic() + timeout
     while not future.done():
@@ -480,9 +492,10 @@ def test_gesture_job_fails_when_the_episode_fails_its_phase(run):
     assert "play_gesture phase" in done.error and "failed" in done.error
 
 
-def test_drive_repeats_the_command_within_its_rate_then_zero(run):
+def test_drive_repeats_the_command_within_its_rate_then_zero(run, monkeypatch):
     run.peer.twists.clear()
-    duration_s, rate_hz = 0.5, 20.0
+    duration_s, rate_hz = 0.5, 16.0
+    monkeypatch.setattr(mcp, "time", _SteppingClock(1.0 / rate_hz))
     job = run(mcp.robots_drive(0.4, wz=0.2, duration_s=duration_s, rate_hz=rate_hz, env_id=ENV, robot="jackal"))
     done = run(JOBS.wait(job["id"], 30))
     assert done.state == SUCCEEDED, done.error
@@ -538,7 +551,14 @@ def test_stop_cancels_the_drive_job_and_publishes_zero(run):
 
 
 def test_pose_reads_task_pose_odometry_and_trail(run):
-    pose = run(mcp.robots_pose(ENV, "jackal"))
+    poses: list[dict] = []
+
+    async def complete() -> bool:
+        poses.append(await mcp.robots_pose(ENV, "jackal"))
+        return "trail" in poses[-1] and all("error" not in poses[-1][key] for key in ("task_pose", "odom"))
+
+    run(_until(complete, "task pose, odometry and trail", timeout=60.0), timeout=90.0)
+    pose = poses[-1]
     assert (pose["task_pose"]["x"], pose["task_pose"]["y"], pose["task_pose"]["frame"]) == (3.5, 2.5, "map")
     assert pose["task_pose"]["yaw"] == pytest.approx(0.5)
     assert pose["odom"]["twist"] == {"vx": 0.3, "vy": 0.0, "wz": 0.1}

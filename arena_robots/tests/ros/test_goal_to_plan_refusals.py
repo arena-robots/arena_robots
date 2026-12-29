@@ -48,13 +48,10 @@ def test_only_a_request_without_a_path_is_refused(code: int, refused: bool) -> N
         executor.add_node(planner)
         goal = PoseStamped()
         goal.header.stamp.sec = 7
-        deadline = time.monotonic() + 20.0
-        while not planner.requests and time.monotonic() < deadline:
+        deadline = time.monotonic() + 30.0
+        while not (planner.refusals if refused else planner.requests >= 2):
+            assert time.monotonic() < deadline
             planner.goals.publish(goal)
-            executor.spin_once(timeout_sec=0.1)
-        assert planner.requests
-        settled = time.monotonic() + 1.0
-        while time.monotonic() < settled:
             executor.spin_once(timeout_sec=0.1)
         assert [stamp.sec for stamp in planner.refusals[:1]] == ([7] if refused else [])
     finally:

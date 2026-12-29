@@ -8,6 +8,7 @@ from types import MappingProxyType
 
 import numpy as np
 import pytest
+from arena_legged import policy_runner
 from arena_legged.contract import PolicyContract, validate_sim_tick
 from arena_legged.policy_runner import (
     PolicyStepEngine,
@@ -21,11 +22,20 @@ from geometry_msgs.msg import Twist
 from sensor_msgs.msg import Imu, JointState
 
 
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
 @dataclass
 class _DeterministicEchoBackend:
     """Real stateful PolicyBackend implementation for quadruped and humanoid test contracts."""
 
     contract: PolicyContract
+    clock: _Clock = field(default_factory=_Clock)
     delay_on_step: float = 0.0
     emit_nan_on_step: int | None = None
     missing_joint_on_step: int | None = None
@@ -38,12 +48,9 @@ class _DeterministicEchoBackend:
         self.step_calls = 0
 
     def step(self, state: LeggedState) -> dict[str, float]:
-        import time
-
         self.step_calls += 1
         self.seen_states.append(state)
-        if self.delay_on_step > 0.0:
-            time.sleep(self.delay_on_step)
+        self.clock.now += self.delay_on_step
         targets = {name: float(state.joint_pos[name]) + 0.1 * float(state.cmd_vel[0]) for name in self.contract.joint_names}
         if self.emit_nan_on_step == self.step_calls:
             targets[self.contract.joint_names[0]] = math.nan
@@ -118,9 +125,10 @@ def test_rate_mismatch_fails_fast() -> None:
         validate_sim_tick(control_dt_s=0.01, sim_tick_s=0.02)
 
 
-def test_deadlines_track_wall_overrun_and_sim_tick_gaps_and_backward_clock_recovers() -> None:
+def test_deadlines_track_wall_overrun_and_sim_tick_gaps_and_backward_clock_recovers(monkeypatch: pytest.MonkeyPatch) -> None:
     contract = _contract(n_joints=12, control_dt_s=0.02)
     backend = _DeterministicEchoBackend(contract, delay_on_step=0.0)
+    monkeypatch.setattr(policy_runner, "time", backend.clock)
     published: list[JointState] = []
     engine = PolicyStepEngine(contract=contract, backend=backend, on_publish=published.append)
 
@@ -134,7 +142,7 @@ def test_deadlines_track_wall_overrun_and_sim_tick_gaps_and_backward_clock_recov
     assert engine.on_imu(imu_gap) is not None
     assert engine.missed_deadlines == 2
 
-    backend.delay_on_step = 0.03
+    backend.delay_on_step = 1.5 * contract.control_dt_s
     js_slow, imu_slow, _ = _tick_pair(contract, 1.08)
     engine.on_joint_state(js_slow)
     assert engine.on_imu(imu_slow) is not None
