@@ -9,7 +9,7 @@ legs-only or 29-DoF whole-body velocity policy on MuJoCo physics, shown in any s
 | --- | --- | --- | --- |
 | Description: `urdf/g1.urdf.xacro`, `urdf/base_hw/g1.ros2_control.urdf` | `robots/g1_description/g1_29dof_rev_1_0.urdf` of [unitree_ros](https://github.com/unitreerobotics/unitree_ros) | `de7f712`, SHA-256 `c0ae739c640c3e2c00d1bdd8810b5d6e59601487bd1a3995859f9543269ee5c8` | BSD-3-Clause |
 | Meshes: the `meshes` submodule | `robots/g1_description/meshes` of unitree_ros, sparse checkout | `de7f712` | BSD-3-Clause |
-| Walking policy `motion.pt`, its gains and default pose | `deploy/pre_train/g1/motion.pt` and `deploy/deploy_mujoco/configs/g1.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `cf668f75b90d1abf73d2b87612a6e76bccc61ff7e083b63582d3f6aaa3c1759d` | BSD-3-Clause |
+| Walking policy `motion.pt`, its gains and default pose | `deploy/pre_train/g1/motion.pt` and `deploy/deploy_mujoco/configs/g1.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `cf668f75b90d1abf73d2b87612a6e76bccc61ff7e083b63582d3f6aaa3c1759d`, run as its ONNX copy `unitree_rl_gym/g1.onnx` in [arena-rosnav/legged-policies](https://huggingface.co/arena-rosnav/legged-policies) | BSD-3-Clause |
 
 The xacro keeps the URDF's links, joints, inertials, limits and collisions unchanged. It adds
 the frame prefix to every name, points the meshes at the submodule and appends the
@@ -38,5 +38,5 @@ the D435's left imager, so the camera part mounts with `at: imager` and its dept
 
 ## Policy Assembly Variants (`robot:=g1[policy=<name>]`)
 
-- `policy=rl_gym` (default): 12-DOF `legs_only` TorchScript (`motion.pt`), keeping `upper_body_controller` active on waist and arms.
+- `policy=rl_gym` (default): 12-DOF `legs_only` ONNX (`unitree_rl_gym.onnx`), keeping `upper_body_controller` active on waist and arms.
 - `policy=rl_lab_v0`: 29-DOF `whole_body` ONNX Runtime (`unitree_rl_lab` `v0` @ `4960b847`, Apache-2.0), setting waist `kp 200 / kd 5`, arms `kp 40 / kd 10`, bent-arm standing pose, `wz` clamped to `+/-0.2 rad/s`, and omitting `upper_body_controller`.

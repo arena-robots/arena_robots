@@ -1,5 +1,5 @@
 backend: unitree_rl_gym
-weights: model/h1/motion.pt
+weights: model/h1/unitree_rl_gym.onnx
 control_dt_s: 0.02
 joint_scope: legs_only
 joint_names:

@@ -1,4 +1,4 @@
-"""Unitree rl_gym TorchScript locomotion backend (proprioceptive obs + backend-owned gait phase t0)."""
+"""Unitree rl_gym ONNX Runtime locomotion backend (proprioceptive obs + backend-owned gait phase t0)."""
 
 from __future__ import annotations
 
@@ -6,35 +6,48 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
+import onnxruntime as ort
 
 from arena_legged.contract import PolicyContract
 from arena_legged.state import LeggedState, extract_joint_vectors, projected_gravity, require_cmd_scale, require_finite_vector, require_param_float
 
 
-class _TorchLstmRunner:
-    """Typed wrapper around a TorchScript recurrent locomotion policy module."""
+class _LstmRunner:
+    """Recurrent ONNX policy with its hidden and cell state."""
 
-    def __init__(self, weights_path: Path) -> None:
-        torch.set_num_threads(1)
-        self._module: torch.jit.ScriptModule = torch.jit.load(str(weights_path), map_location="cpu")
-        self._module.eval()
+    def __init__(self, weights_path: Path, obs_dim: int, n_joints: int) -> None:
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        try:
+            self._session = ort.InferenceSession(str(weights_path), sess_options=options, providers=["CPUExecutionProvider"])
+        except Exception as exc:
+            raise RuntimeError(f"Failed to load ONNX session from {weights_path}: {exc}") from exc
+        inputs = {value.name: value.shape for value in self._session.get_inputs()}
+        if set(inputs) != {"obs", "hidden_state", "cell_state"} or len(self._session.get_outputs()) != 3:
+            raise RuntimeError(f"Expected ONNX inputs obs, hidden_state and cell_state and three outputs, got {sorted(inputs)} and {len(self._session.get_outputs())} outputs")
+        if inputs["obs"] != [1, obs_dim]:
+            raise RuntimeError(f"ONNX input shape mismatch: got {inputs['obs']}, expected [1, {obs_dim}]")
+        actions = self._session.get_outputs()[0].shape
+        if actions != [1, n_joints]:
+            raise RuntimeError(f"ONNX output shape mismatch: got {actions}, expected [1, {n_joints}]")
+        self._hidden = np.zeros(inputs["hidden_state"], dtype=np.float32)
+        self._cell = np.zeros(inputs["cell_state"], dtype=np.float32)
 
     def reset_memory(self) -> None:
-        """Zero LSTM recurrent buffers inside the loaded TorchScript module."""
-        for name, buf in self._module.named_buffers():
-            if name in ("hidden_state", "cell_state"):
-                buf.zero_()
+        """Zero the hidden and cell state."""
+        self._hidden = np.zeros_like(self._hidden)
+        self._cell = np.zeros_like(self._cell)
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
-        """Run one forward CPU inference step on a 1-D float32 observation vector."""
-        with torch.no_grad():
-            tensor = torch.from_numpy(obs).unsqueeze(0)
-            return np.asarray(self._module(tensor).squeeze(0).cpu().numpy(), dtype=np.float32).reshape(-1)
+        """Run one step on a 1-D float32 observation vector."""
+        actions, hidden, cell = self._session.run(None, {"obs": obs[None], "hidden_state": self._hidden, "cell_state": self._cell})
+        self._hidden, self._cell = np.asarray(hidden), np.asarray(cell)
+        return np.asarray(actions, dtype=np.float32).reshape(-1)
 
 
 class UnitreeRlGymBackend:
-    """12-DOF unitree_rl_gym TorchScript backend owning phase origin t0 and LSTM state."""
+    """unitree_rl_gym ONNX backend owning phase origin t0 and LSTM state."""
 
     def __init__(self, contract: PolicyContract, weights_path: Path) -> None:
         self.contract = contract
@@ -46,8 +59,9 @@ class UnitreeRlGymBackend:
         self._dof_vel_scale = require_param_float(contract, "dof_vel_scale")
         self._cmd_scale = require_cmd_scale(contract)
         self._default_angles = np.array(contract.default_angles, dtype=np.float32)
-        self._runner = _TorchLstmRunner(weights_path)
-        self._runner(np.zeros(9 + 3 * len(contract.joint_names) + 2, dtype=np.float32))
+        obs_dim = 9 + 3 * len(contract.joint_names) + 2
+        self._runner = _LstmRunner(weights_path, obs_dim, len(contract.joint_names))
+        self._runner(np.zeros(obs_dim, dtype=np.float32))
         self._runner.reset_memory()
         self._t0_s: float | None = None
         self._last_action = np.zeros(len(contract.joint_names), dtype=np.float32)
@@ -84,7 +98,7 @@ class UnitreeRlGymBackend:
         try:
             raw = self._runner(obs)
         except Exception as exc:
-            raise RuntimeError(f"TorchScript policy inference failed: {exc}") from exc
+            raise RuntimeError(f"ONNX Runtime inference failed: {exc}") from exc
 
         expected_shape = (len(self.contract.joint_names),)
         if raw.shape != expected_shape or not np.all(np.isfinite(raw)):

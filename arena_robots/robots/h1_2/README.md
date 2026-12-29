@@ -9,7 +9,7 @@ The Unitree H1-2 humanoid in its handless 27-DoF form, walking under Unitree's p
 | --- | --- | --- | --- |
 | Description: `urdf/h1_2.urdf.xacro`, `urdf/base_hw/h1_2.ros2_control.urdf` | `robots/h1_2_description/h1_2_handless.urdf` of [unitree_ros](https://github.com/unitreerobotics/unitree_ros) | `de7f712`, SHA-256 `e5dae04b4f16590d34a64d8bb9a0bcc2a24072f79b05ec4371d49866fb7228bd` | BSD-3-Clause |
 | Meshes: the `meshes` submodule | `robots/h1_2_description/meshes` of unitree_ros, sparse checkout | `de7f712` | BSD-3-Clause |
-| Walking policy `motion.pt` and its gains and default pose | `deploy/pre_train/h1_2/motion.pt` and `deploy/deploy_mujoco/configs/h1_2.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `ea3003268d5d2e4b5004eb26d0969fbfdedced265ceeec7bf0b335309259cc80` | BSD-3-Clause |
+| Walking policy `motion.pt` and its gains and default pose | `deploy/pre_train/h1_2/motion.pt` and `deploy/deploy_mujoco/configs/h1_2.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `ea3003268d5d2e4b5004eb26d0969fbfdedced265ceeec7bf0b335309259cc80`, run as its ONNX copy `unitree_rl_gym/h1_2.onnx` in [arena-rosnav/legged-policies](https://huggingface.co/arena-rosnav/legged-policies) | BSD-3-Clause |
 | The by-name default pose and per-joint gains | `legged_gym/envs/h1_2/h1_2_config.py` of unitree_rl_gym | `276801e` | BSD-3-Clause |
 | Leg armature 0.01 and friction loss 0.1 in `config/policies/rl_gym.yaml` | `resources/robots/h1_2/h1_2_12dof.xml` of unitree_rl_gym, the MuJoCo model the deploy config runs through `scene.xml` | `276801e` | BSD-3-Clause |
 | Torso, arm and wrist drives in `caps.yaml` | `deploy/deploy_real/configs/h1_2.yaml` of unitree_rl_gym | `276801e` | BSD-3-Clause |
@@ -46,5 +46,5 @@ left imager, so the camera part mounts with `at: imager` and its depth frame is 
 
 ## Policy Assembly Variants (`robot:=h1_2[policy=<name>]`)
 
-- `policy=rl_gym` (default): 12-DOF `legs_only` TorchScript (`motion.pt`), keeping
+- `policy=rl_gym` (default): 12-DOF `legs_only` ONNX (`unitree_rl_gym.onnx`), keeping
   `upper_body_controller` active on the torso and arms.

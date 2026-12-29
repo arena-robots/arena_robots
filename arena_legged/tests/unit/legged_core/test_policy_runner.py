@@ -56,7 +56,7 @@ def _contract(n_joints: int, control_dt_s: float = 0.02) -> PolicyContract:
     names = tuple(f"j_{i}" for i in range(n_joints))
     return PolicyContract(
         backend="unitree_rl_gym",
-        weights="model/g1/motion.pt",
+        weights="model/g1/unitree_rl_gym.onnx",
         control_dt_s=control_dt_s,
         joint_scope="whole_body" if n_joints > 12 else "legs_only",
         joint_names=names,

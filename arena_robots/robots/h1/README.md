@@ -9,7 +9,7 @@ velocity policy on MuJoCo physics, shown in any simulator.
 | --- | --- | --- | --- |
 | Description: `urdf/h1.urdf.xacro`, `urdf/base_hw/h1.ros2_control.urdf` | `robots/h1_description/urdf/h1.urdf` of [unitree_ros](https://github.com/unitreerobotics/unitree_ros) | `de7f712`, SHA-256 `ebd495cba7887406c406b8441a5e2dd712f8da91dcb60e7b099cbfa3adf2efa5` | BSD-3-Clause |
 | Meshes: the `meshes` submodule | `robots/h1_description/meshes` of unitree_ros, sparse checkout | `de7f712` | BSD-3-Clause |
-| Walking policy `motion.pt` and its gains and default pose | `deploy/pre_train/h1/motion.pt` and `deploy/deploy_mujoco/configs/h1.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `44a0fbceb81f3877833ae9a398d039bea1759cb0d3c8188181013885f70589eb` | BSD-3-Clause |
+| Walking policy `motion.pt` and its gains and default pose | `deploy/pre_train/h1/motion.pt` and `deploy/deploy_mujoco/configs/h1.yaml` of [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | `276801e`, SHA-256 of `motion.pt` `44a0fbceb81f3877833ae9a398d039bea1759cb0d3c8188181013885f70589eb`, run as its ONNX copy `unitree_rl_gym/h1.onnx` in [arena-rosnav/legged-policies](https://huggingface.co/arena-rosnav/legged-policies) | BSD-3-Clause |
 | Trained command ranges and the drive train terms' model neutral pose | `legged_gym/envs/h1/h1_config.py` and `resources/robots/h1/h1.xml` of unitree_rl_gym | `276801e` | BSD-3-Clause |
 
 The xacro keeps the URDF's links, joints, inertials and limits unchanged and replaces the
@@ -48,5 +48,5 @@ commanded yaw.
 
 ## Policy Assembly Variants (`robot:=h1[policy=<name>]`)
 
-- `policy=rl_gym` (default): 10-DOF `legs_only` TorchScript (`motion.pt`), keeping
+- `policy=rl_gym` (default): 10-DOF `legs_only` ONNX (`unitree_rl_gym.onnx`), keeping
   `upper_body_controller` active on the torso and arms.
