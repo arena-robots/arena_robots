@@ -67,10 +67,10 @@ mobile:
 
 power:
   power_system:
-    system_voltage_v: 24.0
+    system_voltage_v: 21.6
     global_drivetrain_efficiency: 0.85
     heating_coefficient_ch: 0.25
-    battery_capacity_wh: 100.8
+    battery_capacity_wh: 90.72
     drivetrain_damping: 0.050
     drivetrain_friction: 0.100
     rolling_resistance_crr: 0.000
