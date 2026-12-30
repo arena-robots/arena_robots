@@ -84,6 +84,13 @@ if typing.TYPE_CHECKING:
     from arena_robots.Robot import RobotView
 
 
+def _outline(path: Path, values: typing.Sequence[float]) -> tuple[float, float, float, float]:
+    if len(values) != 4:
+        raise ValueError(f"component.yaml at {path}: 'base' holds [x_min, x_max, y_min, y_max] per variant, got {values!r}")
+    x_min, x_max, y_min, y_max = (float(value) for value in values)
+    return x_min, x_max, y_min, y_max
+
+
 @attrs.define
 class ComponentSpec:
     """One parsed ``components/<type>/<variant>/component.yaml``."""
@@ -118,6 +125,8 @@ class ComponentSpec:
     placement by :func:`resolve_mount_parent`."""
     power: dict[str, object] = attrs.field(factory=dict)
     """Static power parameters of this component."""
+    base: dict[str, tuple[float, float, float, float]] = attrs.field(factory=dict)
+    """Outline of the underside per variant, ``x_min, x_max, y_min, y_max`` in m around its origin."""
     variants: list[str] = attrs.field(factory=list)
     """Variant names this component serves when no dedicated ``<variant>/`` dir exists
     (family component, e.g. one ``arm/ur`` serving the whole UR family, parameterized
@@ -176,6 +185,7 @@ class ComponentSpec:
             caps=dict(caps),
             frames={str(k): str(v) for k, v in frames.items()},
             power=dict(power),
+            base={str(variant): _outline(path, outline) for variant, outline in data.get('base', {}).items()},
             variants=[str(v) for v in variants],
         )
 
@@ -312,6 +322,33 @@ def resolve_mount_parent(resolved: ResolvedAssembly, catalog: Catalog, mount: Mo
     return YAMLReplacer(context).replace(component.frames[frame_name])
 
 
+def _on_plate(mount: Mount, base: tuple[float, float, float, float] | None, stem: str) -> tuple[tuple[float, float, float], list[str]]:
+    """Where a part with underside ``base`` stands on ``mount``, and the adapter plate under it when it is wider than the surface."""
+    x, y, z = mount.xyz
+    plate = mount.plate
+    if plate is None or base is None:
+        return mount.xyz, []
+    x_min, x_max, y_min, y_max = base
+    half = max(-y_min, y_max)
+    if 2.0 * half <= plate.width:
+        return mount.xyz, []
+    x = round(min(x, plate.front - x_max), 4)
+    link = f'$(arg prefix){stem}_plate'
+    shape = f'<origin xyz="0 0 0" rpy="0 0 0"/><geometry><box size="{x_max - x_min:.4f} {2.0 * half:.4f} {plate.thickness}"/></geometry>'
+    center = f'{x + (x_min + x_max) / 2.0:.4f} {y} {z + plate.thickness / 2.0:.4f}'
+    return (x, y, round(z + plate.thickness, 4)), [
+        f'  <link name="{link}">',
+        f'    <visual>{shape}<material name={quoteattr(plate.material)}/></visual>',
+        f'    <collision>{shape}</collision>',
+        '  </link>',
+        f'  <joint name="{link}_joint" type="fixed">',
+        f'    <origin xyz="{center}" rpy="0 0 0"/>',
+        f'    <parent link="$(arg prefix){mount.parent}"/>',
+        f'    <child link="{link}"/>',
+        '  </joint>',
+    ]
+
+
 _XACRO_NS = 'http://www.ros.org/wiki/xacro'
 
 
@@ -424,9 +461,10 @@ def render_wrapper_xacro(view: RobotView, resolved: ResolvedAssembly, *, catalog
         }
         attach = YAMLReplacer(context).replace(copy.deepcopy(component.attach))
         attrs_str = ' '.join(f'{k}={quoteattr(str(v))}' for k, v in attach.items())
-        x, y, z = placement.mount.xyz
+        (x, y, z), plate = _on_plate(placement.mount, component.base.get(placement.variant), _frame_stem(placement.mount))
         r, p, yw = placement.mount.rpy
 
+        body_lines.extend(plate)
         body_lines.append(f'  <xacro:{component.xacro_macro} {attrs_str}>')
         body_lines.append(f'    <origin xyz="{x} {y} {z}" rpy="{r} {p} {yw}"/>')
         body_lines.append(f'  </xacro:{component.xacro_macro}>')

@@ -2,12 +2,24 @@
 # chin/left/right/rearDown mounts intentionally have no defaults entry: go1 ships 5 cameras, only face is wired live.
 prefix: ""
 mounts:
-  top:
+  front:
     parent: trunk
     xyz: [0.0, 0.0, 0.057]
     rpy: [0, 0, 0]
     accepts: [lidar]
     frame: lidar
+    yields_to:
+      top: [0.085, 0.0, 0.057]
+  top:
+    parent: trunk
+    xyz: [-0.02, 0.0, 0.057]
+    rpy: [0, 0, 0]
+    accepts: [arm]
+    frame: arm
+    slots:
+      tool: {frame: gripper}
+    moved: {lidar: front}
+    plate: {width: 0.102, front: 0.04, thickness: 0.006, material: grey}
   face:
     parent: trunk
     xyz: [0.2785, 0.0125, 0.0167]
@@ -40,5 +52,5 @@ defaults:
       params: {camID: "1"}
   lidar:
     - variant: arena_default_3d
-      mount: top
+      mount: front
       overrides: {material: grey}

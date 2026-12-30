@@ -1,12 +1,24 @@
 # prefix: "" because champ config, control.yaml and caps reference the unprefixed names.
 prefix: ""
 mounts:
-  top:
+  front:
     parent: trunk
     xyz: [0.0, 0.0, 0.057]
     rpy: [0, 0, 0]
     accepts: [lidar]
     frame: lidar
+    yields_to:
+      top: [0.085, 0.0, 0.057]
+  top:
+    parent: trunk
+    xyz: [-0.02, 0.0, 0.057]
+    rpy: [0, 0, 0]
+    accepts: [arm]
+    frame: arm
+    slots:
+      tool: {frame: gripper}
+    moved: {lidar: front}
+    plate: {width: 0.102, front: 0.04, thickness: 0.006, material: white}
   face:
     parent: trunk
     xyz: [0.2665, 0.0051, 0.0225]
@@ -18,4 +30,4 @@ defaults:
       mount: face
   lidar:
     - variant: arena_default_3d
-      mount: top
+      mount: front

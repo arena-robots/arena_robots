@@ -1,0 +1,4 @@
+patches:
+  - total_mass: 2.26
+    reason: interbotix_xsarm_descriptions masses of the mobile arm and its gripper sum to 1.98 kg, the datasheet gives 2.35 kg, of which the arm carries 96 percent
+    source: https://trossenrobotics.com/_files/ugd/d3716d_9a5b59ecd8c74582926054578d3b9896.pdf

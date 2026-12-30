@@ -24,6 +24,7 @@ ros2_control:             # joint-bearing parts only (arms): control-joint patch
   joints: [...]           # rendered by catalog.render_control_joints, injected post-render
 control: {...}            # controller block deep-merged into the chassis control.yaml, also templated on the part's cap overrides
 caps: {...}               # full shape of the <cap> section of caps.yaml, rendered per placement
+base: {<variant>: [x_min, x_max, y_min, y_max]}  # optional: outline of the underside in m, a mount with a `plate` reads it
 frames: {...}             # named frames this component exports (e.g. a lift's `top`),
                           # for another mount's Mount.parent to chain onto: "@<mount>:<frame>"
 variants: [...]           # family component: variant names this one dir serves, rendered
@@ -85,10 +86,14 @@ variants: [...]           # family component: variant names this one dir serves,
   `moveit_factory`, the file authors the acceleration only, the URDF `<limit>` supplies the rest) and `args` with `prefix`/`mount`/`parent`.
   The arm's `tip_link`, `chain` and its `stow` and `ready` poses come from the SRDF fragment and the URDF, and
   a ros2_control joint with `initial_value: stow` starts at the fragment's `stow` group state. `package` is only set when a vendor
-  MoveIt config package supplies defaults (`arm/ur` names `ur_moveit_config`); `arm/fr3` has none and
-  gets OMPL defaults, a KDL solver on its group and the arm controller mapping from the factory.
+  MoveIt config package supplies defaults (`arm/ur` names `ur_moveit_config`); `arm/fr3` and `arm/wx250s` have none and
+  get OMPL defaults, a KDL solver on its group and the arm controller mapping from the factory.
   Franka Hand ships its fragment (`gripper/franka_hand/srdf`) the same way as the Robotiq one, and a
   gripper's `caps.moveit.args` (`prefix`, `mount`) render it so its `open` and `close` group states give `positions`.
+- **`arm/wx250s`** and **`gripper/wx250s`** (Trossen WidowX 250 S, mobile version, 2.35 kg with its gripper, 250 g
+  working payload, on `go1` and `a1` as `go1[top=arm/wx250s[tool=gripper/wx250s]]`): the meshes come from the
+  maker's [interbotix_ros_manipulators](https://github.com/Interbotix/interbotix_ros_manipulators) (BSD-3-Clause) through
+  the sparse `arm/wx250s/meshes` submodule, the collision shapes are primitives.
 - **`lidar/mid360`** (Livox Mid-360, on `g1`, `h1` and `h1_2`): a 3D lidar simulated as 16 rings, whose
   `<mount>_points` cloud is simulated on `<mount>/points`, and whose `<mount>_scan` on
   `scan` and `<mount>_points_filtered` on `<mount>/points_filtered` are `bringup: true`: the

@@ -44,6 +44,18 @@ def parse_chained_parent(parent: str) -> tuple[str, str] | None:
     return (m.group('mount'), m.group('frame')) if m else None
 
 
+@attrs.frozen
+class Plate:
+    """Adapter plate a mount puts under a part whose base is wider than the flat surface it stands on."""
+
+    width: float
+    """Width of the flat surface, centered on the mount."""
+    front: float
+    """Largest x a base may reach in the parent frame."""
+    thickness: float
+    material: str
+
+
 @attrs.define
 class Mount:
     """A typed attachment slot declared by the chassis."""
@@ -68,6 +80,7 @@ class Mount:
     """Whether the id is an older spelling requests may still use."""
     moved: dict[str, str] = attrs.field(factory=dict)
     """Part types this slot held in older requests, each with the id of the mount that holds them now."""
+    plate: Plate | None = None
 
     @property
     def path(self) -> tuple[str, ...]:
@@ -167,7 +180,7 @@ def _add_mount(mounts: dict[str, Mount], path: tuple[str, ...], raw: dict[str, t
         if frame is None or not accepts:
             raise AssemblyError(f"slot '{path[-1]}' of mount '{carrier.label}' needs 'at' and 'accepts', known slots: {sorted(slot for _, slot in _PART_SLOTS)}")
         parent = f'@{carrier.name}:{frame}'
-    frame_raw = raw.get('frame')
+    frame_raw, plate = raw.get('frame'), raw.get('plate')
     mount = Mount(
         name=name,
         parent=parent,
@@ -179,6 +192,7 @@ def _add_mount(mounts: dict[str, Mount], path: tuple[str, ...], raw: dict[str, t
         slot=() if path == (name,) else path,
         renamed='id' in raw,
         moved={str(t): str(other) for t, other in raw.get('moved', {}).items()},
+        plate=Plate(width=float(plate['width']), front=float(plate['front']), thickness=float(plate['thickness']), material=str(plate['material'])) if plate is not None else None,
     )
     mounts[name] = mount
     for slot, sub in raw.get('slots', {}).items():

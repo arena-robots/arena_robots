@@ -31,7 +31,7 @@ def _end(joint: ET.Element, tag: str) -> str:
 
 
 def leg_maps(urdf: str, base_frame: str) -> tuple[dict[str, typing.Any], dict[str, typing.Any]]:
-    """CHAMP's `joints_map` and `links_map` of the four legs below `base_frame`, each a chain of three revolute joints ending in a fixed foot joint."""
+    """CHAMP's `joints_map` and `links_map` of the four legs below `base_frame`, each a chain of three revolute joints ending in a fixed foot joint on the last moving link."""
     root = ET.fromstring(urdf)
     by_parent: dict[str, list[ET.Element]] = {}
     for joint in root.findall('joint'):
@@ -43,7 +43,7 @@ def leg_maps(urdf: str, base_frame: str) -> tuple[dict[str, typing.Any], dict[st
     def walk(link: str, path: list[ET.Element], offset: tuple[float, float, float]) -> None:
         children = by_parent.get(link, [])
         revolute = [j for j in path if j.get('type') == 'revolute']
-        if not children and path[-1:] and path[-1].get('type') == 'fixed' and len(revolute) == _REVOLUTE_PER_LEG:
+        if not children and path[-1:] and path[-1].get('type') == 'fixed' and len(revolute) == _REVOLUTE_PER_LEG and all(j.get('type') == 'fixed' for j in by_parent[_end(path[-1], 'parent')]):
             chain = [*revolute, path[-1]]
             hip_offset = offset_at[revolute[0].attrib['name']]
             name = f'{"left" if hip_offset[1] > 0 else "right"}_{"front" if hip_offset[0] > 0 else "hind"}'

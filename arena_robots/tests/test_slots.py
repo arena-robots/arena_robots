@@ -31,6 +31,10 @@ def _placed(robot: str, **keys: str) -> dict[str | None, str]:
         ("rbrobout", {"lift0": "lift/ewellix_900mm", "arm0": "arm/ur10e"}, {"top": "lift/ewellix_900mm[top=arm/ur10e]"}),
         ("fr3", {"arm_mount": "none", "gripper_mount": "none"}, {"top": "none"}),
         ("fr3", {"frames.arm_mount": "left"}, {"frames.top": "left"}),
+        ("go1", {"top": "lidar/arena_default"}, {"front": "lidar/arena_default"}),
+        ("go1", {"top": "arena_default"}, {"front": "lidar/arena_default"}),
+        ("a1", {"top": "none"}, {"front": "none"}),
+        ("go1", {"frames.top": "velodyne"}, {"frames.front": "velodyne"}),
     ],
 )
 def test_older_and_written_names_give_one_request(robot: str, old: dict[str, str], new: dict[str, str]) -> None:
@@ -47,6 +51,8 @@ def test_a_slot_on_a_part_keeps_the_rest_of_its_brackets() -> None:
     [
         ("rbkairos", {"top": ["arm/ur5e"], "arm_mount": ["arm/ur3e"]}, "name the same slot 'top'"),
         ("jackal", {"top": [f"arm/ur5e[tool={_GRIPPER}]"], "top_tool": [_GRIPPER]}, r"name the same slot 'top\[tool\]'"),
+        ("go1", {"top": ["lidar/arena_default"], "front": ["lidar/arena_default_3d"]}, "name the same slot 'front'"),
+        ("go1", {"top": ["arm/wx250s"], "top_tool": ["gripper/wx250s"]}, r"'top_tool' is written top=arm/\.\.\.\[tool=\.\.\.\]"),
     ],
 )
 def test_one_slot_named_twice_or_unknown_is_an_error(robot: str, parts: dict[str, list[str]], message: str) -> None:
@@ -59,6 +65,8 @@ def test_one_slot_named_twice_or_unknown_is_an_error(robot: str, parts: dict[str
     ("robot", "parts", "notices"),
     [
         ("rbkairos", {"gripper_mount": [_GRIPPER]}, ["gripper_mount= is an older name, write top=arm/...[tool=...]"]),
+        ("go1", {"top": ["lidar/arena_default"]}, ["top=lidar/arena_default puts the lidar on 'front', write front=lidar/arena_default"]),
+        ("go1", {"top": ["none"]}, ["top=none leaves out the lidar on 'front', write front=none"]),
         ("jackal", {"top": [f"arm/ur5e[tool={_GRIPPER}]"], "front": ["none"]}, []),
     ],
 )
