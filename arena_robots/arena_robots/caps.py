@@ -38,6 +38,7 @@ from arena_robots.acoustic_profile import effective_profile
 from arena_robots.assembly import RequestPart, ResolvedAssembly
 from arena_robots.catalog import Catalog, _frame_stem, render_effective_control, resolve_mount_parent
 from arena_robots.inline import APPEND_KEY, OFFSET_KEY, SCALE_KEY, WILDCARD, is_affine, is_append, is_delete
+from arena_robots.slots import written
 
 if typing.TYPE_CHECKING:
     from arena_robots.policies import PolicyAssemblySpec
@@ -1452,7 +1453,7 @@ class RobotCaps:
         for placement in self.resolved.placements:
             declared = self.catalog.get(placement.type, placement.variant).args if placement.type == 'lidar' else {}
             if declared:
-                return f", e.g. {placement.mount.name}=lidar/{placement.variant}[{'max_range' if 'max_range' in declared else next(iter(declared))}=...]"
+                return f", e.g. {placement.mount.label}=lidar/{placement.variant}[{'max_range' if 'max_range' in declared else next(iter(declared))}=...]"
         return ''
 
     def _primary_lidar_frame(self) -> str | None:
@@ -1856,12 +1857,13 @@ class RobotCaps:
 
     def validate_overrides(self) -> None:
         """Applies every override and reads each overridden typed field, raising ``ValueError`` on the first bad one."""
-        placed = {(p.type, p.mount.name): p.variant for p in self.resolved.placements} if self.resolved is not None else {}
+        placements = self.resolved.placements if self.resolved is not None else []
+        placed = {(p.type, p.mount.name) for p in placements}
         for path in self.overrides:
             cap, _, rest = path.partition('.')
             mount, _, field = rest.partition('.')
             if (cap, mount) in placed:
-                raise ValueError(f"cap override '{path}' targets the part placed on mount '{mount}', write it in the part's brackets: {mount}={cap}/{placed[cap, mount]}[{field}=...]")
+                raise ValueError(f"cap override '{path}' targets the part placed on mount '{mount}', write it in the part's brackets: {written(placements, next(p.mount for p in placements if p.mount.name == mount), f'{field}=...')}")
         for path in self.all_overrides:
             if _matches('body.mass', path) or _matches('body.outline', path) or _matches('body.height', path) or path == 'body':
                 raise ValueError(f"cap override '{path}': it is read from the rendered URDF and is not overridable")

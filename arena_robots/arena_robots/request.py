@@ -7,7 +7,7 @@ import typing
 
 import attrs
 
-from arena_robots import assembly
+from arena_robots import assembly, slots
 from arena_robots.assembly import RequestPart
 
 if typing.TYPE_CHECKING:
@@ -41,11 +41,12 @@ class InstanceRequest:
             return cls(caps=dict(config.caps), policy=policy_name)
         request, cleared_sockets, cleared_types = assembly.build_request(spec, config.parts)
         resolved = assembly.resolve(spec, request, cleared_sockets=cleared_sockets, cleared_types=cleared_types)
-        unknown_frames = set(config.frames) - set(spec.mounts)
+        frames = slots.frame_ids(spec, config.frames, resolved)
+        unknown_frames = set(frames) - set(spec.mounts)
         if unknown_frames:
-            raise ValueError(f"frames override targets unknown mount(s) {sorted(unknown_frames)}, declared mounts: {sorted(spec.mounts)}")
-        resolved = assembly.apply_frame_overrides(resolved, config.frames)
-        return cls(parts=assembly.placed_request(resolved), frames=dict(config.frames), caps=dict(config.caps), policy=policy_name)
+            raise ValueError(f"frames override targets unknown mount(s) {sorted(unknown_frames)}, declared mounts: {sorted(m.label for m in spec.mounts.values())}")
+        resolved = assembly.apply_frame_overrides(resolved, frames)
+        return cls(parts=assembly.placed_request(resolved), frames=frames, caps=slots.cap_ids(spec, config.caps), policy=policy_name)
 
     def dumps(self) -> str:
         return json.dumps(

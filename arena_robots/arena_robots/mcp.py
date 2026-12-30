@@ -98,7 +98,7 @@ def _sensor_dict(spec: SensorSpec, namespace: str | None = None) -> dict[str, An
 PartsArg = Annotated[
     dict[str, str | list[str]] | None,
     Field(
-        description="morphology of the instance, the directive mapping of a setup file entry: mount or type to `type/variant`, `variant` or `none`, a bracket after the variant carries that part's cap overrides and the xacro arguments its component declares (robots_overrides lists them with kind `arg`), e.g. {\"top\": \"arm/fr3[stall_time=2.0]\", \"top_tool\": \"gripper/franka_hand[max_effort=*0.5]\", \"base_front\": \"lidar/arena_default[max_range=8]\"}, omit for the model's default parts"
+        description="morphology of the instance, the directive mapping of a setup file entry: mount or type to `type/variant`, `variant` or `none`, a bracket after the variant carries that part's cap overrides, the xacro arguments its component declares (robots_overrides lists them with kind `arg`) and the parts on it (`tool` and `wrist` of an arm, `top` of a lift), e.g. {\"top\": \"arm/fr3[stall_time=2.0,tool=gripper/franka_hand[max_effort=*0.5]]\", \"front\": \"lidar/arena_default[max_range=8]\"}, omit for the model's default parts"
     ),
 ]
 FramesArg = Annotated[

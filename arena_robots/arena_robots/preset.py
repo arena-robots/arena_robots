@@ -10,7 +10,7 @@ from pathlib import Path
 import attrs
 import yaml
 
-from arena_robots import ARENA_ROBOTS_DIR
+from arena_robots import ARENA_ROBOTS_DIR, slots
 from arena_robots.assembly import AssemblyError, AssemblySpec, build_request, resolve
 from arena_robots.inline import parse_inline_override
 
@@ -93,9 +93,20 @@ class Preset:
     def merged(self, parts: dict[str, list[str]], caps: dict[str, typing.Any]) -> tuple[dict[str, list[str]], dict[str, typing.Any]]:
         """The preset's parts and caps under the caller's, which win wherever both touch the same socket, type or cap path."""
         spec = self.spec()
-        kept_parts = {lhs: list(values) for lhs, values in self.parts.items() if not _superseded(spec, lhs, values, parts)}
-        kept_caps = {path: copy.deepcopy(value) for path, value in self.caps.items() if not any(path == other or path.startswith(f'{other}.') or other.startswith(f'{path}.') for other in caps)}
+        caller = _by_id(spec, parts)
+        kept_parts = {lhs: list(values) for lhs, values in self.parts.items() if not any(_superseded(spec, own, own_values, caller) for own, own_values in _by_id(spec, {lhs: values}).items())}
+        caps = slots.cap_ids(spec, caps)
+        kept_caps = {path: copy.deepcopy(value) for path, value in slots.cap_ids(spec, self.caps).items() if not any(path == other or path.startswith(f'{other}.') or other.startswith(f'{path}.') for other in caps)}
         return {**kept_parts, **parts}, {**kept_caps, **caps}
+
+
+def _by_id(spec: AssemblySpec, parts: dict[str, list[str]]) -> dict[str, list[str]]:
+    from arena_robots.catalog import Catalog
+
+    try:
+        return slots.translate(spec, parts, Catalog()).parts
+    except slots.SlotError as exc:
+        raise AssemblyError(str(exc)) from exc
 
 
 def _type_of(spec: AssemblySpec, lhs: str, value: str) -> str | None:

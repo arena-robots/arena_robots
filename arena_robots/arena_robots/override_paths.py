@@ -8,10 +8,12 @@ from collections.abc import Iterable, Iterator, Mapping
 
 import attrs
 
+from arena_robots.assembly import Mount
 from arena_robots.caps import FACT_BLOCKS, BodySpec, CapConfig, MobileSpec, RobotCaps, adapter_blocks, simulator_names, simulators_honoring, typed_fields
 from arena_robots.inline import split_top_level
 from arena_robots.Robot import RobotIdentifier, RobotView
 from arena_robots.SetupFile import Config
+from arena_robots.slots import carried
 
 Kind = typing.Literal['value', 'list', 'map', 'unset', 'arg']
 
@@ -75,7 +77,7 @@ def _arg_paths(caps: RobotCaps) -> list[OverridePath]:
     if caps.resolved is None or caps.catalog is None:
         return []
     return [
-        OverridePath(f'{placement.type}.{placement.mount.name}.{arg}', placement.params.get(arg, default), 'arg', 'override' if arg in placement.args else 'component', placement.mount.name, arg, simulator_names())
+        OverridePath(f'{placement.type}.{".".join(placement.mount.path)}.{arg}', placement.params.get(arg, default), 'arg', 'override' if arg in placement.args else 'component', placement.mount.label, arg, simulator_names())
         for placement in caps.resolved.placements
         for arg, default in caps.catalog.get(placement.type, placement.variant).args.items()
     ]
@@ -86,11 +88,13 @@ def override_paths(caps: RobotCaps) -> list[OverridePath]:
     out: list[OverridePath] = []
     if 'mobile' in caps.available:
         out += [OverridePath(f'mobile.{relative}', value, kind, caps.provenance(f'mobile.{relative}'), simulators=simulators_honoring(f'mobile.{relative}', caps)) for relative, value, kind in _relative(caps.mobile, 'mobile')]
-    placed = {(placement.type, placement.mount.name) for placement in caps.resolved.placements} if caps.resolved is not None else set()
+    placed = {(placement.type, placement.mount.name): placement.mount for placement in caps.resolved.placements} if caps.resolved is not None else {}
     for cap in _INSTANCE_CAPS:
         for name, spec in (getattr(caps, cap) or {}).items():
-            part = name if (cap, name) in placed else None
-            out += [OverridePath(f'{cap}.{name}.{relative}', value, kind, caps.provenance(f'{cap}.{name}.{relative}'), part, relative if part else None, simulators_honoring(f'{cap}.{name}.{relative}', caps)) for relative, value, kind in _relative(spec, cap)]
+            mount = placed.get((cap, name))
+            part = None if mount is None else mount.label
+            shown = name if mount is None else '.'.join(mount.path)
+            out += [OverridePath(f'{cap}.{shown}.{relative}', value, kind, caps.provenance(f'{cap}.{name}.{relative}'), part, relative if part else None, simulators_honoring(f'{cap}.{name}.{relative}', caps)) for relative, value, kind in _relative(spec, cap)]
     for block in FACT_BLOCKS:
         spec = getattr(caps, block)
         if spec is not None:
@@ -180,7 +184,7 @@ def entry_paths(entry: str) -> list[OverridePath]:
 def _instance(model: str, directives: tuple[tuple[str, str], ...]) -> tuple[tuple[OverridePath, ...], frozenset[tuple[str, str, str]]]:
     config = Config.parse(_entry_dict(model, [f'{key}={value}' for key, value in directives]))[0]
     caps = _effective_caps(_view(config.robot), config)
-    placements = frozenset((p.type, p.variant, p.mount.name) for p in caps.resolved.placements) if caps.resolved is not None else frozenset()
+    placements = frozenset((p.type, p.variant, p.mount.label) for p in caps.resolved.placements) if caps.resolved is not None else frozenset()
     return tuple(override_paths(caps)), placements
 
 
@@ -217,28 +221,36 @@ def _complete(entry: str, model: str, done: list[str], current: str, depth: int)
             return []
         paths, _ = _instance(model, directives)
         return [entry[: len(entry) - len(token)] + candidate for candidate in _fold(token, [(p.path, p.kind) for p in paths if p.part is None and p.overridable])]
-    if depth != 1:
-        return []
-    part_head, _, inner = token.partition('[')
-    lhs, sep, value = part_head.partition('=')
-    lhs = lhs.strip()
-    if not sep or '.' in lhs:
-        return []
-    scanned = _split(inner)
-    if scanned is None or scanned[2] != 0:
-        return []
-    inner_token = scanned[1].lstrip()
-    if '=' in inner_token:
-        return []
-    value = value.strip()
-    paths, placements = _instance(model, (*directives, (lhs, value)))
-    spec = _view(Config.parse(model)[0].robot).assembly
+    view = _view(Config.parse(model)[0].robot)
+    spec = view.assembly
     if spec is None:
         return []
-    variant = value.rpartition('/')[2]
-    mounts = {lhs} if lhs in spec.mounts else {mount for placed_type, placed_variant, mount in placements if placed_type == lhs and placed_variant == variant}
-    relative: list[tuple[str, Kind]] = [(p.relative, p.kind) for p in paths if p.part in mounts and p.relative is not None and p.overridable]
-    return [entry[: len(entry) - len(inner_token)] + candidate for candidate in _fold(inner_token, relative)]
+    slots = {mount.path[0]: mount for mount in spec.mounts.values() if len(mount.path) == 1} | {mount.name: mount for mount in spec.mounts.values() if mount.renamed}
+    steps: list[tuple[str, str]] = []
+    mount: Mount | None = None
+    while depth > 0:
+        head, _, inner = token.partition('[')
+        lhs, sep, value = (piece.strip() for piece in head.partition('='))
+        scanned = _split(inner)
+        if not sep or '.' in lhs or scanned is None:
+            return []
+        steps.append((lhs, value))
+        mount = slots.get(lhs)
+        slots = carried(spec, mount) if mount is not None else {}
+        token, depth = scanned[1].lstrip(), scanned[2]
+    if '=' in token:
+        return []
+    directive = ''
+    for lhs, value in reversed(steps):
+        directive = f'{lhs}={value}[{directive}]' if directive else f'{lhs}={value}'
+    lhs, _, value = directive.partition('=')
+    paths, placements = _instance(model, (*directives, (lhs, value)))
+    last_lhs, last_value = steps[-1]
+    variant = last_value.rpartition('/')[2]
+    labels = {mount.label} if mount is not None else {label for placed_type, placed_variant, label in placements if placed_type == last_lhs and placed_variant == variant}
+    relative: list[tuple[str, Kind]] = [(p.relative, p.kind) for p in paths if p.part in labels and p.relative is not None and p.overridable]
+    relative.extend((slot, 'value') for slot in slots)
+    return [entry[: len(entry) - len(token)] + candidate for candidate in _fold(token, relative)]
 
 
 def complete(entry: str) -> list[str]:

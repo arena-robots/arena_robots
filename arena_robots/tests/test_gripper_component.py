@@ -90,7 +90,7 @@ class TestGripperChainsOntoArmTip:
 
         view = RobotIdentifier("jackal").resolve_sync()
         request, cleared_sockets, cleared_types = build_request(view.assembly, {"top_tool": ["gripper/robotiq_2f_85"]})
-        with pytest.raises(AssemblyError, match="'top_tool' requires 'top'"):
+        with pytest.raises(AssemblyError, match=r"'top\[tool\]' requires 'top'"):
             resolve(view.assembly, request, cleared_sockets=cleared_sockets, cleared_types=cleared_types)
 
     def test_control_joint_patch_lists_actuated_and_mimics(self) -> None:

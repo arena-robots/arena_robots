@@ -70,8 +70,8 @@ variants: [...]           # family component: variant names this one dir serves,
   any of them through the one shared spec (`Catalog` falls back when no dedicated dir
   exists; an exact dir still wins). `${variant}` joins the render context per placement;
   per-variant data files live beside the spec keyed by `${variant}`.
-- **Gripper components** chain onto an arm's exported `tip` frame (a gripper mount's
-  `parent: "@<arm mount>:tip"`). The actuated joint carries command interfaces; mimic
+- **Gripper components** chain onto an arm's exported `tip` frame (the arm mount's
+  `tool` slot, `top=arm/ur5e[tool=gripper/robotiq_2f_85]`). The actuated joint carries command interfaces; mimic
   joints ride along state-only with `mimic: true` (the explicit jazzy ros2_control
   attribute; humble-era `<param name="mimic">` entries leave the joints NaN). Known
   jazzy gz limitation: mimic fingers stay limp in sim (gz_ros2_control 1.2 registers

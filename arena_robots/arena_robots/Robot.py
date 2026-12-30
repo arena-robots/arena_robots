@@ -15,7 +15,7 @@ from arena_simulation_setup.utils.models.model_loader import ModelProvider_USD
 from arena_robots import assembly as assembly_mod
 from arena_robots import policies as policies_mod
 from arena_robots import preset as preset_mod
-from arena_robots import urdf_facts
+from arena_robots import slots, urdf_facts
 from arena_robots.acoustic_profile import effective_profile
 from arena_robots.caps import MobileSpec, RobotCaps
 from arena_robots.catalog import Catalog, render_effective_sensors
@@ -378,7 +378,7 @@ class RobotView(PathView):
             return RobotCaps(self.caps.robot_dir, overrides=dict(caps or {}), view=self, parts=parts, policy=policy_name)
         assert self.assembly is not None
         resolved = assembly_mod.apply_frame_overrides(resolved, frames or {})
-        return RobotCaps(self.caps.robot_dir, resolved=resolved, catalog=_CATALOG, prefix=self.assembly.prefix, overrides=dict(caps or {}), view=self, parts=parts, frames=dict(frames or {}), policy=policy_name)
+        return RobotCaps(self.caps.robot_dir, resolved=resolved, catalog=_CATALOG, prefix=self.assembly.prefix, overrides=slots.cap_ids(self.assembly, caps or {}), view=self, parts=parts, frames=dict(frames or {}), policy=policy_name)
 
     def power_profile(self, caps: RobotCaps) -> dict[str, float | int] | None:
         """Power-publisher parameters from the instance's effective power and body facts plus the resolved component draw. ``None`` when unpowered."""
