@@ -7,13 +7,16 @@ from typing import Any
 import pytest
 
 
-def _call(node: Any, srv_type: type, name: str, request: Any, timeout: float) -> Any:
+def _call(node: Any, srv_type: type, name: str, request: Any, timeout: float, tries: int = 1) -> Any:
     import rclpy
 
     client = node.create_client(srv_type, name)
     assert client.wait_for_service(timeout_sec=timeout), f"{name} never came up"
-    future = client.call_async(request)
-    rclpy.spin_until_future_complete(node, future, timeout_sec=timeout)
+    for _ in range(tries):
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(node, future, timeout_sec=timeout / tries)
+        if future.done():
+            break
     assert future.done(), f"{name} did not answer within {timeout} s"
     node.destroy_client(client)
     return future.result()
@@ -34,7 +37,7 @@ def test_the_container_ends_cleanly_on_a_signal(sig: signal.Signals, loaded: boo
     node = rclpy.create_node(f"{name}_client")
     container = subprocess.Popen([executable, "--ros-args", "-r", f"__node:={name}"], stderr=subprocess.PIPE, text=True)
     try:
-        _call(node, ListNodes, f"/{name}/_container/list_nodes", ListNodes.Request(), 30.0)
+        _call(node, ListNodes, f"/{name}/_container/list_nodes", ListNodes.Request(), 30.0, tries=6)
         if loaded:
             load = LoadNode.Request(package_name="nav2_collision_monitor", plugin_name="nav2_collision_monitor::CollisionDetector")
             response = _call(node, LoadNode, f"/{name}/_container/load_node", load, 60.0)
