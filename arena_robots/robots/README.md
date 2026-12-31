@@ -524,8 +524,28 @@ change preference.
 A mount whose parts would collide with another mount's part declares where it moves
 while that mount is filled, `yields_to: {<mount>: [x, y, z]}`. The jackal's `front`
 lidar stands on the plate and moves forward while `top` holds an arm, a crate or a
-second lidar. A part stands on its mount: its base, not its sensing origin, sits at the
+second lidar, the `front` lidar of `go1` and `a1` while `top` holds an arm. A part stands on its mount: its base, not its sensing origin, sits at the
 mount's pose, and a part whose sensing origin is higher carries that height itself.
+
+A mount that accepts an arm has a `tool` slot for a gripper at the arm's tip. `slots:` under
+a mount declares the slots of its part by hand, with their own pose, `frame` or `id`:
+
+```yaml
+  top:
+    id: arm_mount                 # key of the part in caps, snapshots and recordings, also accepted as an older name
+    parent: top_cover
+    accepts: [arm]
+    frame: arm
+    slots:
+      tool: {id: gripper_mount, frame: gripper}
+      wrist: {id: wrist_cam, xyz: [0.0, -0.04, 0.0]}
+```
+
+Without `id` a mount's key is its name, `top_tool` for the `tool` slot of `top`. `moved:
+{<type>: <mount>}` sends a part type an older request puts on this mount to the mount that
+holds it now (the lidar of `go1` and `a1`, once on `top`). `plate: {width, front, thickness,
+material}` puts an adapter plate under a part whose component `base` is wider than `width`,
+the flat width of the surface, and keeps the base behind `front`.
 
 `policy` names the variant of `config/policies/` an instance walks under when its request
 names none, see "`config/policies/<variant>.yaml`" below.

@@ -31,7 +31,7 @@ def ensure_weights(manifest_dir: Path | None = None, cache: Path | None = None) 
 
 
 def resolve_weights(key: str, manifest_dir: Path | None = None, cache: Path | None = None) -> Path:
-    """Fetch and SHA-256 verify the one entry `key`, and return its cached blob Path inside cache_root()."""
+    """Fetch and SHA-256 verify the one entry `key`, and return its cached blob Path."""
     base = manifest_dir or package_dir()
     entries = {entry.dest: entry for entry in read(base)}
     if key not in entries:
@@ -49,7 +49,7 @@ def resolve_weights(key: str, manifest_dir: Path | None = None, cache: Path | No
                 raise ChecksumError(str(error)) from exc
             raise
         resolved = (Path(scratch) / entry.dest).resolve()
-    if not resolved.is_relative_to(target_cache):
+    if entry.url is not None and not resolved.is_relative_to(target_cache):
         raise ValueError(f"Resolved weights path {resolved} escapes cache root {target_cache}")
     actual = sha256_file(resolved)
     if actual != entry.sha256:

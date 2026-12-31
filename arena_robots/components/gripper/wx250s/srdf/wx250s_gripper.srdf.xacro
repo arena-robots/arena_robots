@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="wx250s_gripper_fragment">
+  <xacro:arg name="prefix" default=""/>
+  <xacro:arg name="mount" default="gripper"/>
+  <xacro:arg name="arm" default="arm"/>
+
+  <group name="$(arg mount)">
+    <link name="$(arg prefix)$(arg mount)_bar_link"/>
+    <link name="$(arg prefix)$(arg mount)_left_finger_link"/>
+    <link name="$(arg prefix)$(arg mount)_right_finger_link"/>
+    <joint name="$(arg prefix)$(arg mount)_left_finger"/>
+    <passive_joint name="$(arg prefix)$(arg mount)_right_finger"/>
+  </group>
+
+  <group_state name="open" group="$(arg mount)">
+    <joint name="$(arg prefix)$(arg mount)_left_finger" value="0.037"/>
+    <joint name="$(arg prefix)$(arg mount)_right_finger" value="-0.037"/>
+  </group_state>
+  <group_state name="close" group="$(arg mount)">
+    <joint name="$(arg prefix)$(arg mount)_left_finger" value="0.015"/>
+    <joint name="$(arg prefix)$(arg mount)_right_finger" value="-0.015"/>
+  </group_state>
+
+  <end_effector name="$(arg mount)" parent_link="$(arg prefix)$(arg arm)_tool0" group="$(arg mount)" parent_group="$(arg arm)_manipulator"/>
+
+  <disable_collisions link1="$(arg prefix)$(arg mount)_bar_link" link2="$(arg prefix)$(arg mount)_left_finger_link" reason="Adjacent"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_bar_link" link2="$(arg prefix)$(arg mount)_right_finger_link" reason="Adjacent"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_left_finger_link" link2="$(arg prefix)$(arg mount)_right_finger_link" reason="Default"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_bar_link" link2="$(arg prefix)$(arg arm)_gripper_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_left_finger_link" link2="$(arg prefix)$(arg arm)_gripper_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_right_finger_link" link2="$(arg prefix)$(arg arm)_gripper_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_bar_link" link2="$(arg prefix)$(arg arm)_wrist_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_left_finger_link" link2="$(arg prefix)$(arg arm)_wrist_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_right_finger_link" link2="$(arg prefix)$(arg arm)_wrist_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_bar_link" link2="$(arg prefix)$(arg arm)_lower_forearm_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_left_finger_link" link2="$(arg prefix)$(arg arm)_lower_forearm_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_right_finger_link" link2="$(arg prefix)$(arg arm)_lower_forearm_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_bar_link" link2="$(arg prefix)$(arg arm)_upper_forearm_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_left_finger_link" link2="$(arg prefix)$(arg arm)_upper_forearm_link" reason="Never"/>
+  <disable_collisions link1="$(arg prefix)$(arg mount)_right_finger_link" link2="$(arg prefix)$(arg arm)_upper_forearm_link" reason="Never"/>
+</robot>

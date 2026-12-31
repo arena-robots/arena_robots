@@ -370,7 +370,8 @@ class TestGotoPoseHandlerNav2Behaviors:
         goto_rig.nav2()
         buffer = Buffer()
         goto_rig.robot_at(buffer, 1.0)
-        goto_rig.serve(_handler(), tf_buffer=buffer)
+        handler = goto_rig.serve(_handler(), tf_buffer=buffer)
+        until(handler._drive_client.server_is_ready, "drive_on_heading server")
         stamps = goto_rig.heartbeats()
         handle = goto_rig.send(1.5, pose_tolerance=0.05, yaw_tolerance=0.05)
         until(lambda: len(drive.goals) == 1, "drive_on_heading goal")
@@ -439,15 +440,21 @@ class TestGotoPoseHandlerNav2Tolerance:
 
 
 class TestGotoPoseHandlerNav2StraightMoves:
-    def _drive(self, goto_rig, base_x, *, target_x, behaviors=("backup", "drive_on_heading"), base_yaw=0.0, **goal):
+    def _drive(self, goto_rig, base_x, *, target_x, behaviors=("backup", "drive_on_heading"), base_yaw=0.0, plan_listener=False, **goal):
         from nav2_msgs.action import BackUp, DriveOnHeading
         from tf2_ros import Buffer
 
         servers = {name: goto_rig.behavior(action, name) for name, action in (("backup", BackUp), ("drive_on_heading", DriveOnHeading)) if name in behaviors}
+        goto_rig.controller(**{_XY: 0.01, _YAW: 0.01})
         nav2 = goto_rig.nav2()
         buffer = Buffer()
         goto_rig.robot_at(buffer, base_x, yaw=base_yaw)
-        goto_rig.serve(_handler(), tf_buffer=buffer)
+        handler = goto_rig.serve(_handler(), tf_buffer=buffer)
+        clients = {"backup": handler._backup_client, "drive_on_heading": handler._drive_client}
+        for name in servers:
+            until(clients[name].server_is_ready, f"{name} server")
+        if plan_listener:
+            until(lambda: handler._plan_pub.get_subscription_count() == 1, "plan subscription")
         wrapped = goto_rig.result(goto_rig.send(target_x, **goal))
         return wrapped, nav2, servers
 
@@ -480,7 +487,7 @@ class TestGotoPoseHandlerNav2StraightMoves:
 
         plans = []
         goto_rig.peer.create_subscription(Path, f"{goto_rig.namespace}/plan", plans.append, 1)
-        self._drive(goto_rig, base_x, target_x=1.5, pose_tolerance=0.05, yaw_tolerance=0.05)
+        self._drive(goto_rig, base_x, target_x=1.5, plan_listener=True, pose_tolerance=0.05, yaw_tolerance=0.05)
         until(lambda: plans, "plan of the straight move")
         assert [pose.pose.position.x for pose in plans[0].poses] == pytest.approx([base_x, 1.5])
         assert plans[0].header.frame_id == plans[0].poses[-1].header.frame_id

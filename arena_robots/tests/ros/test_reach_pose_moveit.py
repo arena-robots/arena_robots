@@ -24,6 +24,8 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from tf2_ros import Buffer
 
+from conftest import until
+
 from arena_robots.caps import ArmSpec
 
 _ARM_ENTRY: dict = {
@@ -386,7 +388,7 @@ def _limited_urdf(chain: list[str]) -> str:
 class _FakeMoveIt:
     """move_group's parameter, IK, plan and execute endpoints, execution ending only on a trajectory_execution_event stop."""
 
-    def __init__(self, node, bringup, group) -> None:
+    def __init__(self, node, bringup, group, handler) -> None:
         from moveit_msgs.action import ExecuteTrajectory, MoveGroup
         from moveit_msgs.srv import GetPositionIK
         from rcl_interfaces.msg import ParameterType, ParameterValue
@@ -394,6 +396,7 @@ class _FakeMoveIt:
         from std_msgs.msg import String
 
         ns = bringup.arm_namespace("arm")
+        self._handler = handler
         self.executing = False
         self.events: list[str] = []
         self.refuse_lin = False
@@ -468,13 +471,7 @@ class _FakeMoveIt:
         msg = JointTrajectoryControllerState()
         msg.joint_names = list(positions)
         msg.feedback.positions = list(positions.values())
-        deadline = time.monotonic() + 30.0
-        while self._state_pub.get_subscription_count() == 0:
-            assert time.monotonic() < deadline, "controller_state subscription never matched"
-            time.sleep(0.02)
-        for _ in range(5):
-            self._state_pub.publish(msg)
-            time.sleep(0.05)
+        until(lambda: self._state_pub.publish(msg) or positions in self._handler._positions.values(), "the handler to hold the controller state", timeout=30.0)
 
 
 @pytest.fixture
@@ -494,7 +491,7 @@ def moveit_rig(tmp_path: Path) -> Iterator[tuple[ActionClient, _FakeMoveIt]]:
     bringup = MoveItArmBringup(RobotView(_robot_dir(tmp_path)), ns)
     handler = ReachPoseHandlerMoveIt(bringup, tf_buffer=Buffer(), node=node)
     group = ReentrantCallbackGroup()
-    moveit = _FakeMoveIt(peer, bringup, group)
+    moveit = _FakeMoveIt(peer, bringup, group, handler)
     ActionServer(node, ReachPose, f"{ns}/reach_pose", execute_callback=handler.execute, cancel_callback=handler.on_cancel, callback_group=group)
     client = ActionClient(node, ReachPose, f"{ns}/reach_pose", callback_group=group)
     executor = MultiThreadedExecutor(num_threads=6)

@@ -1,4 +1,4 @@
-"""unitree_rl_gym 47-dim obs, backend-owned t0, TorchScript motion.pt ref, and reset."""
+"""unitree_rl_gym 47-dim obs, backend-owned t0, ONNX ref, and reset."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import cast
 
 import numpy as np
+import onnxruntime as ort
 import pytest
-import torch
 from arena_legged.backends.unitree_rl_gym import UnitreeRlGymBackend
 from arena_legged.contract import PolicyContract, load_policy_contract
 from arena_legged.state import LeggedState
@@ -77,13 +77,13 @@ def _reference_obs(
 
 
 @pytest.mark.network
-def test_observation_targets_and_deterministic_reset_against_torchscript_ref() -> None:
+def test_observation_targets_and_deterministic_reset_against_the_onnx_ref() -> None:
     contract = load_policy_contract(POLICY_PATH)
     weights_path = resolve_weights(contract.weights)
     backend = UnitreeRlGymBackend(contract, weights_path)
 
-    ref_mod = torch.jit.load(str(weights_path), map_location="cpu")
-    ref_mod.eval()
+    ref = ort.InferenceSession(str(weights_path), providers=["CPUExecutionProvider"])
+    zeros = np.zeros((1, 1, 64), dtype=np.float32)
 
     t0_s = 1.0
     state0 = _make_state(contract, sim_time_s=t0_s)
@@ -95,8 +95,8 @@ def test_observation_targets_and_deterministic_reset_against_torchscript_ref() -
     np.testing.assert_allclose(obs0, ref_obs0, atol=1e-6)
 
     targets0 = backend.step(state0)
-    with torch.no_grad():
-        raw0 = ref_mod(torch.from_numpy(ref_obs0).unsqueeze(0)).squeeze(0).numpy()
+    out0, hidden, cell = ref.run(None, {"obs": ref_obs0[None], "hidden_state": zeros, "cell_state": zeros})
+    raw0 = np.asarray(out0)[0]
     expected0 = contract.action_scale * raw0 + np.array(contract.default_angles, dtype=np.float32)
     assert tuple(targets0.keys()) == contract.joint_names
     np.testing.assert_allclose([targets0[n] for n in contract.joint_names], expected0, atol=1e-6)
@@ -105,8 +105,7 @@ def test_observation_targets_and_deterministic_reset_against_torchscript_ref() -
     ref_obs1 = _reference_obs(contract, state1, raw0, t0_s=t0_s)
     np.testing.assert_allclose(obs1, ref_obs1, atol=1e-6)
     targets1 = backend.step(state1)
-    with torch.no_grad():
-        raw1 = ref_mod(torch.from_numpy(ref_obs1).unsqueeze(0)).squeeze(0).numpy()
+    raw1 = np.asarray(ref.run(None, {"obs": ref_obs1[None], "hidden_state": hidden, "cell_state": cell})[0])[0]
     expected1 = contract.action_scale * raw1 + np.array(contract.default_angles, dtype=np.float32)
     np.testing.assert_allclose([targets1[n] for n in contract.joint_names], expected1, atol=1e-6)
 

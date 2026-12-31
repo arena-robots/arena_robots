@@ -6,6 +6,7 @@ import pytest
 import rclpy
 from arena_robots.clearance_speed_relay import ClearanceSpeedRelay
 from nav2_msgs.msg import CollisionDetectorState, SpeedLimit
+from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -19,24 +20,28 @@ def relay():
     limits: list[float] = []
     probe.create_subscription(SpeedLimit, "speed_limit", lambda msg: limits.append(msg.speed_limit), 10)
     states = probe.create_publisher(CollisionDetectorState, "collision_detector_state", 10)
-    executor = SingleThreadedExecutor()
-    executor.add_node(relay)
-    executor.add_node(probe)
-    deadline = time.monotonic() + 10.0
-    while states.get_subscription_count() == 0 or probe.count_publishers("speed_limit") == 0:
-        executor.spin_once(timeout_sec=0.05)
+    relay_executor, probe_executor = SingleThreadedExecutor(), SingleThreadedExecutor()
+    relay_executor.add_node(relay)
+    probe_executor.add_node(probe)
+    speed_limit = next(publisher for publisher in relay.publishers if publisher.topic_name == "/speed_limit")
+    deadline = time.monotonic() + 30.0
+    while not (states.get_subscription_count() and speed_limit.get_subscription_count() and probe.count_publishers("speed_limit")):
+        probe_executor.spin_once(timeout_sec=0.05)
         assert time.monotonic() < deadline
 
     def send(occupied: bool, polygon: str = "ClearanceZone") -> float | None:
         before = len(limits)
         states.publish(CollisionDetectorState(polygons=[polygon], detections=[occupied]))
-        deadline = time.monotonic() + 1.0
-        while len(limits) == before and time.monotonic() < deadline:
-            executor.spin_once(timeout_sec=0.05)
+        assert states.wait_for_all_acked(Duration(seconds=30.0))
+        for _ in range(4):
+            relay_executor.spin_once(timeout_sec=0.0)
+        assert speed_limit.wait_for_all_acked(Duration(seconds=30.0))
+        probe_executor.spin_once(timeout_sec=0.1)
         return limits[-1] if len(limits) > before else None
 
     yield send
-    executor.shutdown()
+    relay_executor.shutdown()
+    probe_executor.shutdown()
     relay.destroy_node()
     probe.destroy_node()
 

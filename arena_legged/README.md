@@ -5,7 +5,7 @@ turns `cmd_vel`, joint states and an IMU into joint position targets every contr
 tick, and `scan_projector` turns a 3D lidar cloud into a gravity-leveled planar
 `LaserScan`. A robot starts both from its `launch/bringup.launch.py`
 ([robots/README.md](../arena_robots/robots/README.md#optional-files)).
-The policy itself is a contract YAML plus a weight file named in `weights.yaml`.
+The policy itself is a contract YAML plus a weight file named in `weights.yaml`, usually ONNX.
 
 ## `policy_runner`
 
@@ -101,7 +101,7 @@ The contract is a robot's `config/policies/<variant>.yaml`
 
 ```yaml
 backend: unitree_rl_gym       # registered backend: unitree_rl_gym or unitree_rl_lab
-weights: model/<robot>/motion.pt  # the dest of a weights.yaml entry
+weights: model/<robot>/policy.onnx  # the dest of a weights.yaml entry
 control_dt_s: 0.02            # s, the policy period, above 0
 joint_scope: legs_only        # legs_only or whole_body
 joint_names: [...]            # the joints the policy commands, in its action order, unique
@@ -114,7 +114,7 @@ assembly: {...}               # optional mapping, read by arena_robots
 
 | Backend | Weights | `backend_params` |
 | --- | --- | --- |
-| `unitree_rl_gym` | TorchScript, recurrent, observation `9 + 3 n + 2` for `n` joints with a sine and cosine gait phase | `gait_period_s`, `ang_vel_scale`, `dof_pos_scale`, `dof_vel_scale`, `cmd_scale` (3 values) |
+| `unitree_rl_gym` | ONNX, inputs `obs` `[1, 9 + 3 n + 2]` for `n` joints with a sine and cosine gait phase, `hidden_state` and `cell_state`, outputs the actions `[1, n]` and both next states | `gait_period_s`, `ang_vel_scale`, `dof_pos_scale`, `dof_vel_scale`, `cmd_scale` (3 values) |
 | `unitree_rl_lab` | ONNX, one input `[1, history_length * (9 + 3 n)]` and one output `[1, n]` | `history_length`, `ang_vel_scale`, `dof_pos_scale`, `dof_vel_scale`, `cmd_scale` (3 values) |
 
 Both observe the scaled base angular velocity, the projected gravity, the scaled

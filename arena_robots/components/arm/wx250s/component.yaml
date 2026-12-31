@@ -1,0 +1,104 @@
+xacro:
+  include: "$(find arena_robots)/components/arm/wx250s/wx250s_arm.urdf.xacro"
+  macro: wx250s_arm
+  attach:
+    tf_prefix: "${prefix}${mount}_"
+    parent: "${prefix}${parent}"
+
+base:
+  wx250s: [-0.0475, 0.0475, -0.0475, 0.0475]
+
+frames:
+  tip: "${prefix}${mount}_tool0"
+
+ros2_control:
+  joints:
+    - name: "${prefix}${mount}_waist"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      initial_value: stow
+    - name: "${prefix}${mount}_shoulder"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      initial_value: stow
+    - name: "${prefix}${mount}_elbow"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      initial_value: stow
+    - name: "${prefix}${mount}_forearm_roll"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      initial_value: stow
+    - name: "${prefix}${mount}_wrist_angle"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      initial_value: stow
+    - name: "${prefix}${mount}_wrist_rotate"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+      initial_value: stow
+
+control:
+  controller: "${mount}_controller"
+  type: joint_trajectory_controller/JointTrajectoryController
+  ros__parameters:
+    joints:
+      - "${prefix}${mount}_waist"
+      - "${prefix}${mount}_shoulder"
+      - "${prefix}${mount}_elbow"
+      - "${prefix}${mount}_forearm_roll"
+      - "${prefix}${mount}_wrist_angle"
+      - "${prefix}${mount}_wrist_rotate"
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    state_publish_rate: 50.0
+    action_monitor_rate: 20.0
+
+caps:
+  base_link: "${prefix}${parent}"
+  controller: "${mount}_controller"
+  moveit:
+    planning_group: "${mount}_manipulator"
+    robot_name: wx250s
+    srdf:
+      package: arena_robots
+      path: components/arm/wx250s/srdf/wx250s.srdf.xacro
+    joint_limits:
+      package: arena_robots
+      path: components/arm/wx250s/joint_limits.yaml
+    args:
+      prefix: "${prefix}"
+      mount: "${mount}"
+      parent: "${parent}"
+  workspace:
+    type: box
+    frame: "${prefix}${parent}"
+    min: [0.15, -0.2, 0.1]
+    max: [0.35, 0.2, 0.35]
+  named_poses:
+    wave_up:
+      joints:
+        "${prefix}${mount}_waist": 0.0
+        "${prefix}${mount}_shoulder": -0.3
+        "${prefix}${mount}_elbow": -0.9
+        "${prefix}${mount}_forearm_roll": 0.0
+        "${prefix}${mount}_wrist_angle": 0.6
+        "${prefix}${mount}_wrist_rotate": 0.0
+    wave_l:
+      joints:
+        "${prefix}${mount}_waist": 0.0
+        "${prefix}${mount}_shoulder": -0.3
+        "${prefix}${mount}_elbow": -0.9
+        "${prefix}${mount}_forearm_roll": 0.9
+        "${prefix}${mount}_wrist_angle": 0.6
+        "${prefix}${mount}_wrist_rotate": 0.0
+    wave_r:
+      joints:
+        "${prefix}${mount}_waist": 0.0
+        "${prefix}${mount}_shoulder": -0.3
+        "${prefix}${mount}_elbow": -0.9
+        "${prefix}${mount}_forearm_roll": -0.9
+        "${prefix}${mount}_wrist_angle": 0.6
+        "${prefix}${mount}_wrist_rotate": 0.0
+power:
+  static_power_w: 4.5

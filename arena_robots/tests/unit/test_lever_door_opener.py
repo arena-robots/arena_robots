@@ -8,6 +8,7 @@ import pytest
 from arena_robots.lever_door_opener import LeverDoorOpener
 from geometry_msgs.msg import TransformStamped, Twist, TwistStamped, Vector3, Wrench
 from moveit_msgs.srv import ServoCommandType
+from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -21,6 +22,7 @@ MAP = "env_0/map"
 DOOR = (8.0, 2.0)
 LEVER = (7.91, 1.71, 1.01)
 STEP_NS = 20_000_000
+QUIET_STEPS = 50
 
 ForceModel = Callable[["Rig"], float | None]
 
@@ -93,16 +95,24 @@ class Rig(Node):
     def _on_arm_cmd(self, msg: TwistStamped) -> None:
         self.arm_cmd = msg
 
-    @property
-    def ticked(self) -> bool:
-        """Whether the opener has commanded the arm at the current sim time."""
-        stamp = self.arm_cmd.header.stamp
-        return stamp.sec * 1_000_000_000 + stamp.nanosec >= self.ns
-
     def _on_switch(self, req: ServoCommandType.Request, resp: ServoCommandType.Response) -> ServoCommandType.Response:
         self.servo_requests.append(req.command_type)
         resp.success = bool(self.servo_accepts)
         return resp
+
+    def publish_clock(self) -> Clock:
+        stamp = Clock()
+        stamp.clock.sec, stamp.clock.nanosec = divmod(self.ns, 1_000_000_000)
+        self._clock.publish(stamp)
+        return stamp
+
+    @property
+    def publishes_to_listeners(self) -> bool:
+        return all(publisher.get_subscription_count() for publisher in (self._clock, self._contact, self._tf))
+
+    def wait_delivered(self) -> None:
+        for publisher in (self._contact, self._tf):
+            assert publisher.wait_for_all_acked(Duration(seconds=30.0))
 
     def step(self) -> None:
         dt = STEP_NS * 1e-9
@@ -114,9 +124,7 @@ class Rig(Node):
         lin = self.arm_cmd.twist.linear
         gain = self.servo_gain
         self.arm = [self.arm[0] + gain * lin.x * dt, self.arm[1] + gain * lin.y * dt, max(self.arm[2] + gain * lin.z * dt, self.z_floor)]
-        stamp = Clock()
-        stamp.clock.sec, stamp.clock.nanosec = divmod(self.ns, 1_000_000_000)
-        self._clock.publish(stamp)
+        stamp = self.publish_clock()
         self._tf.publish(TFMessage(transforms=[self._transform("env_0/ridgeback/base_link", MAP, (self.base[0], self.base[1], 0.0), self.base[2], stamp), self._transform("env_0/ridgeback/arm_tool0", self.ee_parent, self.ee, 0.0, stamp)]))
         force = self.force(self) if self.force is not None else None
         if force is not None:
@@ -140,24 +148,38 @@ class Rig(Node):
 class Harness:
     def __init__(self, opener: LeverDoorOpener, rig: Rig, metrics: Path) -> None:
         self.opener, self.rig, self.metrics = opener, rig, metrics
-        self.executor = SingleThreadedExecutor()
-        self._ticking = True
+        self.executor, self.rig_executor = SingleThreadedExecutor(), SingleThreadedExecutor()
         self.executor.add_node(opener)
-        self.executor.add_node(rig)
+        self.rig_executor.add_node(rig)
         self._open = rig.create_client(Trigger, "/lever_door_opener/open")
         self._stop = rig.create_client(Trigger, "/lever_door_opener/stop")
+        self._commands = [publisher for publisher in opener.publishers if publisher.topic_name.startswith(ROBOT_NS)]
+        deadline = time.monotonic() + 30.0
+        while not (rig.publishes_to_listeners and all(publisher.get_subscription_count() for publisher in self._commands)):
+            assert time.monotonic() < deadline, "the opener and the rig never matched"
+            time.sleep(0.01)
+
+    def _behind(self) -> bool:
+        return self.opener.get_clock().now().nanoseconds < self.rig.ns or any(timer.is_ready() for timer in self.opener.timers)
 
     def pump(self, steps: int = 1) -> None:
         for _ in range(steps):
             self.rig.step()
-            deadline = time.monotonic() + (0.1 if self._ticking else 0.01)
-            while not self.rig.ticked and time.monotonic() < deadline:
+            self.rig.wait_delivered()
+            deadline = time.monotonic() + 30.0
+            while self._behind():
+                assert time.monotonic() < deadline, f"the opener did not tick at {self.rig.t:.2f} s of sim time"
+                if self.opener.get_clock().now().nanoseconds < self.rig.ns:
+                    self.rig.publish_clock()
                 self.executor.spin_once(timeout_sec=0.005)
-            self._ticking = self.rig.ticked
+            for publisher in self._commands:
+                assert publisher.wait_for_all_acked(Duration(seconds=30.0))
+            for _ in range(16):
+                self.rig_executor.spin_once(timeout_sec=0.0)
 
     def call(self, service: str) -> Trigger.Response:
         client = self._open if service == "open" else self._stop
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 30.0
         while not client.service_is_ready() and time.monotonic() < deadline:
             self.pump()
         future = client.call_async(Trigger.Request())
@@ -166,6 +188,15 @@ class Harness:
         result = future.result()
         assert result is not None
         return result
+
+    def run_until_quiet(self, sim_s: float) -> None:
+        """Pump until the opener has sent no arm command for QUIET_STEPS steps."""
+        start, quiet = self.rig.t, 0
+        while quiet < QUIET_STEPS and self.rig.t - start < sim_s:
+            last = self.rig.arm_cmd
+            self.pump()
+            quiet = quiet + 1 if self.rig.arm_cmd is last else 0
+        assert quiet >= QUIET_STEPS, f"the opener still commands the arm after {sim_s} s of sim time"
 
     def run_until_metrics(self, sim_s: float = 60.0) -> dict:
         start = self.rig.t
@@ -176,6 +207,7 @@ class Harness:
 
     def close(self) -> None:
         self.executor.shutdown()
+        self.rig_executor.shutdown()
 
 
 @pytest.fixture
@@ -185,7 +217,9 @@ def make_harness(tmp_path: Path) -> Iterator[Callable[..., Harness]]:
     def make(force: ForceModel | None = None, servo_accepts: bool | None = True, world_yaw: float = 0.0, drive_duration: float = 7.5) -> Harness:
         metrics = tmp_path / "metrics.json"
         rig = Rig(force, servo_accepts, world_yaw)
-        harness = Harness(LeverDoorOpener([Parameter("metrics_file", value=str(metrics)), Parameter("drive_duration", value=drive_duration), *rig.opener_params()]), rig, metrics)
+        opener = LeverDoorOpener([Parameter("metrics_file", value=str(metrics)), Parameter("drive_duration", value=drive_duration), *rig.opener_params()])
+        opener.EE_TF_WAIT_S = 0.0
+        harness = Harness(opener, rig, metrics)
         harness.pump(10)
         made.append(harness)
         return harness
@@ -322,7 +356,7 @@ def test_a_stuck_lever_aborts_the_press(make_harness: Callable[..., Harness]):
     harness = make_harness(force=lever_force(10.0))
     harness.rig.z_floor = LEVER[2] - 0.03
     assert harness.call("open").success is True
-    harness.pump(int(30e9 / STEP_NS))
+    harness.run_until_quiet(30.0)
     assert harness.call("open").message == "Arm opening sequence started"
     assert not harness.metrics.exists()
 
@@ -355,7 +389,7 @@ def test_a_reset_during_the_push_aborts_the_run(make_harness: Callable[..., Harn
     harness = make_harness(force=lever_force(10.0))
     harness.rig.after_step = teleport_when(lambda rig: rig.arm_cmd.twist.linear.x > 0.05)
     assert harness.call("open").success is True
-    harness.pump(int(30e9 / STEP_NS))
+    harness.run_until_quiet(30.0)
     assert harness.call("open").message == "Arm opening sequence started"
     assert not harness.metrics.exists()
 
@@ -374,9 +408,10 @@ def test_a_short_tool_frame_outage_late_in_a_phase_does_not_abort(make_harness: 
 
 def test_a_long_tool_frame_outage_aborts(make_harness: Callable[..., Harness]):
     harness = make_harness(force=lever_force(10.0))
+    harness.opener.TF_OUTAGE_S = 1.0
     assert harness.call("open").success is True
     harness.rig.ee_parent = "env_0/elsewhere"
-    harness.pump(int(4.5e9 / STEP_NS))
+    harness.pump(int((harness.opener.TF_OUTAGE_S - 0.5) * 1e9 / STEP_NS))
     assert harness.call("open").message == "Busy in APPROACH_ABOVE"
     harness.pump(int(1.0e9 / STEP_NS))
     assert harness.call("open").message == "Arm opening sequence started"

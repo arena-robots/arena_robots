@@ -29,12 +29,15 @@ mounts:
     rpy: [0, 0, -3.141592653589793]
     accepts: [camera]
     frame: rear_rgbd_camera
-  arm0:
+  top:
+    id: arm0
     parent: chassis_link
     xyz: [0, 0, 0.235]
     rpy: [0, 0, 0]
     accepts: [arm]
     frame: arm
+    slots:
+      tool: {frame: gripper}
 defaults:
   lidar:
     - variant: sick_s300

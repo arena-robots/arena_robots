@@ -42,11 +42,17 @@ grammar, not a fixed field list:
   frames.front: custom_front_link  # optional: dotted shorthand, one mount per key
   mobile.velocity_limits.linear: [-0.5, 1.0]  # optional: cap override, see below
   mobile.limits.velocity: {scale: 0.5}         # optional: cap override scaling every number below the path
-  top_tool: gripper/franka_hand[max_effort=*0.5]  # optional: a part's own cap overrides in brackets after its variant
   extra:                   # optional: dict merged verbatim into the parsed robot's extra data
     foo: bar
-  top: lidar/sick          # any other bare key is a morphology directive (mount=type/variant, mount=variant, type=variant, or lhs=none), requires the robot to have an assembly.yaml
+  top: arm/fr3[stall_time=2.0,tool=gripper/franka_hand[max_effort=*0.5]]  # any other bare key is a morphology directive (slot=type/variant, slot=variant, type=variant, or lhs=none), requires the robot to have an assembly.yaml
 ```
+
+A slot is named by its place on the robot (`front`, `rear`, `top`). The brackets of a
+part hold its settings and what sits on it: an arm has a `tool` slot for a gripper and,
+where the robot places one, a `wrist` slot for a camera, a lift has a `top` slot for an arm
+(`top=lift/ewellix_900mm[top=arm/ur5e]`). The names `top_tool`, `arm_mount`,
+`gripper_mount`, `arm0`, `lift0` and `wrist_cam` of earlier requests still work on the
+robots that had them, and the env logs what to write instead. Naming one slot twice raises.
 
 `count` is consumed during parsing and never appears on the resulting
 `Config`: set `count: 3` and you get three independent instances (each with
@@ -174,7 +180,7 @@ non-numeric value, or a value its typed field rejects raises with the robot and
 the path.
 
 The same keys go inline in `robot:=`:
-`robot:=jackal[top=arm/fr3[stall_time=2.0],top_tool=gripper/franka_hand[max_effort=*0.5],mobile.limits.velocity.linear=[-0.5,0.5],mobile.inflation_radius=+0.1]`.
+`robot:=jackal[top=arm/fr3[stall_time=2.0,tool=gripper/franka_hand[max_effort=*0.5]],mobile.limits.velocity.linear=[-0.5,0.5],mobile.inflation_radius=+0.1]`.
 A mapping value has no inline form, override its fields one by one.
 `arena robot paths '<entry>'` and the MCP tool `robots_overrides` list every path
 an instance accepts with its effective value, and TAB after `robot:=` in `arena

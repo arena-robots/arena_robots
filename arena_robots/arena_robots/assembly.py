@@ -12,6 +12,7 @@ import typing
 
 import attrs
 
+from arena_robots import slots
 from arena_robots.inline import split_part
 
 if typing.TYPE_CHECKING:
@@ -22,6 +23,13 @@ class AssemblyError(RuntimeError):
     """Infeasible or malformed assembly request. The message is the product: name the
     offending type/mount and the robot's actual inventory, never a generic failure."""
 
+
+_PART_SLOTS: dict[tuple[str, str], tuple[str, tuple[str, ...]]] = {
+    ('arm', 'tool'): ('tip', ('gripper',)),
+    ('arm', 'wrist'): ('tip', ('camera',)),
+    ('lift', 'top'): ('top', ('arm',)),
+}
+"""Slots a part of a type carries: the frame of the part they hang on and the types they accept."""
 
 _CHAINED_PARENT_RE = re.compile(r'^@(?P<mount>[^:]+):(?P<frame>.+)$')
 CLEAR = 'none'
@@ -36,11 +44,24 @@ def parse_chained_parent(parent: str) -> tuple[str, str] | None:
     return (m.group('mount'), m.group('frame')) if m else None
 
 
+@attrs.frozen
+class Plate:
+    """Adapter plate a mount puts under a part whose base is wider than the flat surface it stands on."""
+
+    width: float
+    """Width of the flat surface, centered on the mount."""
+    front: float
+    """Largest x a base may reach in the parent frame."""
+    thickness: float
+    material: str
+
+
 @attrs.define
 class Mount:
     """A typed attachment slot declared by the chassis."""
 
     name: str
+    """Fixed id of the mount, the key of its part in caps, snapshots and requests."""
     parent: str
     xyz: tuple[float, float, float]
     rpy: tuple[float, float, float] = (0.0, 0.0, 0.0)
@@ -53,6 +74,23 @@ class Mount:
     None -> falls back to name. Decouples addressing (name) from the sim2real contract."""
     yields_to: dict[str, tuple[float, float, float]] = attrs.field(factory=dict)
     """The xyz this mount moves to while the named mount holds a part, first filled one wins."""
+    slot: tuple[str, ...] = ()
+    """Written name of the mount: its slot on the robot, then the slots of the parts carrying it, empty when it is the id."""
+    renamed: bool = False
+    """Whether the id is an older spelling requests may still use."""
+    moved: dict[str, str] = attrs.field(factory=dict)
+    """Part types this slot held in older requests, each with the id of the mount that holds them now."""
+    plate: Plate | None = None
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return self.slot or (self.name,)
+
+    @property
+    def label(self) -> str:
+        """The mount as requests write it, ``top`` or ``top[tool]``."""
+        head, *rest = self.path
+        return head + ''.join(f'[{name}' for name in rest) + ']' * len(rest)
 
     @property
     def chained_parent(self) -> tuple[str, str] | None:
@@ -121,6 +159,53 @@ class RequestPart:
     """Cap overrides of this part (field path within its cap instance to a value or an operation)."""
 
 
+def _vector(raw: dict[str, typing.Any], key: str) -> tuple[float, float, float]:
+    x, y, z = raw.get(key, (0.0, 0.0, 0.0))
+    return float(x), float(y), float(z)
+
+
+def _add_mount(mounts: dict[str, Mount], path: tuple[str, ...], raw: dict[str, typing.Any], carrier: Mount | None) -> None:
+    """Add the mount written ``path`` and the slots its parts carry, ``carrier`` being the mount of the part it sits on."""
+    written = '_'.join(path)
+    name = str(raw.get('id', written))
+    if name in mounts:
+        raise AssemblyError(f"mount id '{name}' is declared twice")
+    accepts = tuple(str(a) for a in raw.get('accepts', ()))
+    if carrier is None:
+        parent = str(raw['parent'])
+    else:
+        frame, default_accepts = next((_PART_SLOTS[t, path[-1]] for t in carrier.accepts if (t, path[-1]) in _PART_SLOTS), (None, ()))
+        frame = raw.get('at', frame)
+        accepts = accepts or default_accepts
+        if frame is None or not accepts:
+            raise AssemblyError(f"slot '{path[-1]}' of mount '{carrier.label}' needs 'at' and 'accepts', known slots: {sorted(slot for _, slot in _PART_SLOTS)}")
+        parent = f'@{carrier.name}:{frame}'
+    frame_raw, plate = raw.get('frame'), raw.get('plate')
+    mount = Mount(
+        name=name,
+        parent=parent,
+        xyz=_vector(raw, 'xyz'),
+        rpy=_vector(raw, 'rpy'),
+        accepts=accepts,
+        frame=str(frame_raw) if frame_raw is not None else None,
+        yields_to={str(other): _vector({'xyz': p}, 'xyz') for other, p in raw.get('yields_to', {}).items()},
+        slot=() if path == (name,) else path,
+        renamed='id' in raw,
+        moved={str(t): str(other) for t, other in raw.get('moved', {}).items()},
+        plate=Plate(width=float(plate['width']), front=float(plate['front']), thickness=float(plate['thickness']), material=str(plate['material'])) if plate is not None else None,
+    )
+    mounts[name] = mount
+    for slot, sub in raw.get('slots', {}).items():
+        _add_mount(mounts, (*path, str(slot)), sub or {}, mount)
+
+
+def _add_tool_slots(mounts: dict[str, Mount]) -> None:
+    """Give every mount that accepts an arm a ``tool`` slot unless a mount on its part already takes a gripper."""
+    carriers = {chained[0] for mount in mounts.values() if 'gripper' in mount.accepts and (chained := mount.chained_parent) is not None}
+    for mount in [m for m in mounts.values() if 'arm' in m.accepts and m.name not in carriers]:
+        _add_mount(mounts, (*mount.path, 'tool'), {}, mount)
+
+
 def _validate_mount_dag(mounts: dict[str, Mount]) -> None:
     """Chained-parent references must resolve to declared mounts
     and form a DAG; raises :class:`AssemblyError` naming the unknown mount or the
@@ -173,22 +258,16 @@ class AssemblySpec:
             raise AssemblyError(f"assembly.yaml 'mounts' must be a mapping; got {type(mounts_raw).__name__}")
 
         mounts: dict[str, Mount] = {}
-        for name, m in mounts_raw.items():
-            xyz = m.get('xyz', [0.0, 0.0, 0.0])
-            rpy = m.get('rpy', [0.0, 0.0, 0.0])
-            frame_raw = m.get('frame')
-            mounts[name] = Mount(
-                name=str(name),
-                parent=str(m['parent']),
-                xyz=(float(xyz[0]), float(xyz[1]), float(xyz[2])),
-                rpy=(float(rpy[0]), float(rpy[1]), float(rpy[2])),
-                accepts=tuple(str(a) for a in m.get('accepts', [])),
-                frame=str(frame_raw) if frame_raw is not None else None,
-                yields_to={str(other): (float(p[0]), float(p[1]), float(p[2])) for other, p in m.get('yields_to', {}).items()},
-            )
+        for name, raw in mounts_raw.items():
+            _add_mount(mounts, (str(name),), raw, None)
+        _add_tool_slots(mounts)
+        ids = {'.'.join(mount.path): mount.name for mount in mounts.values()}
+        for mount in mounts.values():
+            mount.yields_to = {ids.get(other, other): xyz for other, xyz in mount.yields_to.items()}
+            mount.moved = {t: ids.get(other, other) for t, other in mount.moved.items()}
         _validate_mount_dag(mounts)
         for mount in mounts.values():
-            unknown = sorted(set(mount.yields_to) - set(mounts))
+            unknown = sorted({*mount.yields_to, *mount.moved.values()} - set(mounts))
             if unknown:
                 raise AssemblyError(f"mount '{mount.name}' yields_to unknown mounts {unknown}; declared mounts: {sorted(mounts)}")
 
@@ -197,7 +276,7 @@ class AssemblySpec:
             parts: list[DefaultPart] = []
             for entry in entries:
                 mount_raw = entry.get('mount')
-                mount_name = str(mount_raw) if mount_raw is not None else None
+                mount_name = ids.get(str(mount_raw), str(mount_raw)) if mount_raw is not None else None
                 if mount_name is not None:
                     if mount_name not in mounts:
                         raise AssemblyError(f"defaults['{t}']: unknown mount '{mount_name}'; declared mounts: {sorted(mounts)}")
@@ -281,6 +360,11 @@ def _split_args(catalog: Catalog, lhs: str, type_: str, variant: str, bracket: d
     return params, {key: value for key, value in bracket.items() if key not in declared}
 
 
+def slot_notices(spec: AssemblySpec, directives: dict[str, list[str]]) -> list[str]:
+    """One line per older slot name ``directives`` use, with the name to write."""
+    return slots.translate(spec, directives, _default_catalog()).notices
+
+
 def placed_request(resolved: ResolvedAssembly) -> dict[str, list[RequestPart]]:
     """The fully pinned type-keyed request that resolves back to ``resolved``'s placements, a left out default as a ``none`` part on its mount."""
     request: dict[str, list[RequestPart]] = {}
@@ -306,32 +390,38 @@ def build_request(spec: AssemblySpec, directives: dict[str, list[str]], *, catal
     consulted only for mount-centric fills. Returns ``(type_keyed_request,
     cleared_sockets, cleared_types)`` for :func:`resolve`. A bracket key the part's component
     declares under ``xacro.args`` becomes a ``RequestPart.params`` entry, every other key a cap override.
+    Mounts are written by slot (``top=arm/ur5e[tool=gripper/...]``), see :mod:`arena_robots.slots`.
     """
     catalog = catalog if catalog is not None else _default_catalog()
+    try:
+        directives = slots.translate(spec, directives, catalog).parts
+    except slots.SlotError as e:
+        raise AssemblyError(str(e)) from e
     known_types = {t for m in spec.mounts.values() for t in m.accepts}
     request: dict[str, list[RequestPart]] = {}
     cleared_sockets: set[str] = set()
     cleared_types: set[str] = set()
 
     for lhs, raw_values in directives.items():
+        shown = spec.mounts[lhs].label if lhs in spec.mounts else lhs
         split: list[tuple[str, dict[str, object]]] = []
         for raw in raw_values:
             try:
                 split.append(split_part(raw))
             except ValueError as e:
-                raise AssemblyError(f"'{lhs}': {e}") from e
+                raise AssemblyError(f"'{shown}': {e}") from e
         values = [value for value, _ in split]
         part_caps = {value: caps for value, caps in split}
         if any(caps for value, caps in split if value == 'none'):
-            raise AssemblyError(f"'{lhs}': 'none' takes no cap overrides")
+            raise AssemblyError(f"'{shown}': 'none' takes no cap overrides")
         if lhs in spec.mounts:
             mount = spec.mounts[lhs]
             has_clear = 'none' in values
             fills = [v for v in values if v != 'none']
             if has_clear and fills:
-                raise AssemblyError(f"socket '{lhs}': cannot combine 'none' with a fill value")
+                raise AssemblyError(f"socket '{shown}': cannot combine 'none' with a fill value")
             if len(fills) > 1:
-                raise AssemblyError(f"socket '{lhs}' targeted more than once")
+                raise AssemblyError(f"socket '{shown}' targeted more than once")
             if has_clear:
                 cleared_sockets.add(lhs)
                 continue
@@ -339,13 +429,13 @@ def build_request(spec: AssemblySpec, directives: dict[str, list[str]], *, catal
                 if '/' in value:
                     typ, _, variant = value.partition('/')
                     if typ not in mount.accepts:
-                        raise AssemblyError(f"socket '{lhs}' does not accept '{typ}' (accepts: {sorted(mount.accepts)})")
+                        raise AssemblyError(f"socket '{mount.label}' does not accept '{typ}' (accepts: {sorted(mount.accepts)})")
                 else:
                     if len(mount.accepts) != 1:
-                        raise AssemblyError(f"socket '{lhs}' accepts multiple types {sorted(mount.accepts)}; use type/variant")
+                        raise AssemblyError(f"socket '{shown}' accepts multiple types {sorted(mount.accepts)}; use type/variant")
                     typ = mount.accepts[0]
                     variant = value
-                params, caps = _split_args(catalog, lhs, typ, variant, part_caps[value])
+                params, caps = _split_args(catalog, shown, typ, variant, part_caps[value])
                 request.setdefault(typ, []).append(RequestPart(variant=variant, mount=lhs, params=params, caps=caps))
         elif lhs in known_types:
             has_clear = 'none' in values
@@ -361,7 +451,7 @@ def build_request(spec: AssemblySpec, directives: dict[str, list[str]], *, catal
                     request.setdefault(lhs, []).append(RequestPart(variant=value, mount=None, params=params, caps=caps))
         else:
             hint = f", {lhs}.adapter=<kind> chooses its adapter" if lhs in ('mobile', 'arm', 'lift', 'gripper') else ''
-            raise AssemblyError(f"unknown '{lhs}': not a mount {sorted(spec.mounts)} nor an accepted type {sorted(known_types)}{hint}")
+            raise AssemblyError(f"unknown '{lhs}': not a mount {sorted(m.label for m in spec.mounts.values())} nor an accepted type {sorted(known_types)}{hint}")
 
     return request, frozenset(cleared_sockets), frozenset(cleared_types)
 
@@ -467,7 +557,7 @@ def resolve(
             if len(requested) == 0:
                 warnings.append(f"'{t}' cleared but robot declares no '{t}' mounts (no-op)")
                 continue
-            inventory = ", ".join(f"{m.name} accepts {sorted(m.accepts)}" for m in spec.mounts.values()) or "(no mounts declared)"
+            inventory = ", ".join(f"{m.label} accepts {sorted(m.accepts)}" for m in spec.mounts.values()) or "(no mounts declared)"
             raise AssemblyError(f"robot declares no '{t}' mounts; mount inventory: {inventory}")
         pinned_defaults: dict[tuple[str | None, str], DefaultPart] = {(d.mount, d.variant): d for d in spec.defaults.get(t, []) if d.mount is not None}
         effective.setdefault(t, []).extend(_pinned_item(t, p, pinned_defaults.get((p.mount, p.variant)), i) for i, p in enumerate(requested) if p.variant != CLEAR)
@@ -482,10 +572,10 @@ def resolve(
             raise AssemblyError(f"unknown mount '{item.mount}' pinned for '{item.type}'; declared mounts: {sorted(spec.mounts)}")
         target = spec.mounts[item.mount]
         if item.type not in target.accepts:
-            raise AssemblyError(f"mount '{item.mount}' does not accept '{item.type}' (accepts: {sorted(target.accepts)})")
+            raise AssemblyError(f"mount '{target.label}' does not accept '{item.type}' (accepts: {sorted(target.accepts)})")
         other = occupied.get(item.mount)
         if other is not None:
-            raise AssemblyError(f"mount '{item.mount}' has two parts pinned to it: '{other.type}={other.variant}' and '{item.type}={item.variant}'")
+            raise AssemblyError(f"mount '{target.label}' has two parts pinned to it: '{other.type}={other.variant}' and '{item.type}={item.variant}'")
         occupied[item.mount] = item
 
     pinned = [item for item in flat if item.mount is not None]
@@ -504,11 +594,11 @@ def resolve(
             n_req = len(effective.get(t, []))
             inv = _mounts_accepting(spec, t)
             plural = "s" if len(inv) != 1 else ""
-            lines.append(f"requested {n_req}x {t}, only {len(inv)} {t}-mount{plural} ({', '.join(inv)}); drop one or add a mount")
+            lines.append(f"requested {n_req}x {t}, only {len(inv)} {t}-mount{plural} ({', '.join(spec.mounts[m].label for m in inv)}); drop one or add a mount")
         for idx in unmatched:
             item = unpinned[idx]
             cands = _candidates(item, mounts_pool, spec.mounts)
-            lines.append(f"{item.type}#{item.local_index} candidates: [{', '.join(cands)}]" if cands else f"{item.type}#{item.local_index} candidates: none")
+            lines.append(f"{item.type}#{item.local_index} candidates: [{', '.join(spec.mounts[m].label for m in cands)}]" if cands else f"{item.type}#{item.local_index} candidates: none")
         raise AssemblyError("; ".join(lines))
 
     unpinned_mounts = iter(assignment[i] for i in range(len(unpinned)))
@@ -533,7 +623,8 @@ def resolve(
         if chained is not None:
             ref_mount, _frame = chained
             if ref_mount not in placed_mounts:
-                raise AssemblyError(f"'{p.mount.name}' requires '{ref_mount}': place a part on '{ref_mount}', or leave '{p.mount.name}' out too with {p.mount.name}={CLEAR}")
+                below = spec.mounts[ref_mount].label
+                raise AssemblyError(f"'{p.mount.label}' requires '{below}': place a part on '{below}', or leave '{p.mount.label}' out too with {p.type if p.mount.slot else p.mount.name}={CLEAR}")
 
     for p in placements:
         moved = next((xyz for other, xyz in p.mount.yields_to.items() if other in placed_mounts), None)

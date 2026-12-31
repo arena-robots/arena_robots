@@ -17,10 +17,10 @@ from arena_legged.weights import ChecksumError, package_dir, read, resolve_weigh
 @pytest.mark.network
 def test_resolve_weights_verifies_real_manifest_and_rejects_unknown_key() -> None:
     entries = {entry.dest: entry for entry in read(package_dir())}
-    assert "model/g1/motion.pt" in entries
+    assert "model/g1/unitree_rl_gym.onnx" in entries
     assert "model/g1/unitree_rl_lab_v0.onnx" in entries
 
-    gym_path = resolve_weights("model/g1/motion.pt")
+    gym_path = resolve_weights("model/g1/unitree_rl_gym.onnx")
     lab_path = resolve_weights("model/g1/unitree_rl_lab_v0.onnx")
     assert gym_path.is_file()
     assert lab_path.is_file()

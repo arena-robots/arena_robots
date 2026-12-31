@@ -5,6 +5,9 @@ xacro:
     tf_prefix: "${prefix}${mount}_"
     parent: "${prefix}${parent}"
 
+base:
+  fr3: [-0.1524, 0.0701, -0.0943, 0.0936]
+
 frames:
   tip: "${prefix}${mount}_fr3_link8"
 

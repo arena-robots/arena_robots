@@ -19,11 +19,8 @@ mounts:
     xyz: [0.0, 0.0, 0.184]
     rpy: [0, 0, 0]
     accepts: [lidar, camera, arm, payload]
-  top_tool:
-    parent: "@top:tip"
-    xyz: [0, 0, 0]
-    rpy: [0, 0, 0]
-    accepts: [gripper]
+    slots:
+      tool: {id: top_tool}
 defaults:
   lidar:
     - variant: jackal_default

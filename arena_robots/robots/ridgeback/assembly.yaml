@@ -11,12 +11,15 @@ mounts:
     xyz: [0, 0, 0]
     rpy: [0, 0, 0]
     accepts: [imu]
-  arm_mount:
+  top:
+    id: arm_mount
     parent: chassis_link
     xyz: [0, 0, 0.28]
     rpy: [0, 0, 0]
     accepts: [arm]
     frame: arm
+    slots:
+      tool: {frame: gripper}
 defaults:
   lidar:
     - variant: arena_default

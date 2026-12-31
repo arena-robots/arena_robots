@@ -47,6 +47,7 @@ class LeverDoorOpener(Node):
     MAX_CONTACT_SPEED_MPS: float = 0.05
     FORCE_WINDOW_S: float = 0.2
     TF_OUTAGE_S: float = 5.0
+    EE_TF_WAIT_S: float = 0.05
     PRESS_DEPTH_M: float = 0.065
     PRESS_STALL_S: float = 2.0
     BASE_TELEPORT_MPS: float = 2.0
@@ -199,7 +200,7 @@ class LeverDoorOpener(Node):
             return
 
         try:
-            ee_tf = self._tf.lookup_transform(self._ref_frame, self._ee_frame, Time(), timeout=Duration(seconds=0.05))
+            ee_tf = self._tf.lookup_transform(self._ref_frame, self._ee_frame, Time(), timeout=Duration(seconds=self.EE_TF_WAIT_S))
             ee = (ee_tf.transform.translation.x, ee_tf.transform.translation.y, ee_tf.transform.translation.z)
         except TransformException:
             self._ee_tf_lost_since = now if self._ee_tf_lost_since is None else self._ee_tf_lost_since

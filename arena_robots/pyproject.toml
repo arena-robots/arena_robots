@@ -3,8 +3,8 @@ name = "arena_robots"
 version = "0.1.0"
 dependencies = [
     "attrs",
-    "numpy",
-    "pyyaml",
+    "numpy~=2.5",
+    "pyyaml>=6.0,<7",
 ]
 requires-python = ">=3.12"
 dynamic = ["entry-points"]

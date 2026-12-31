@@ -46,9 +46,9 @@ def _strings(node: ast.AST) -> Iterator[ast.Constant]:
             yield child
 
 
-def _docstrings(tree: ast.Module) -> set[int]:
+def _docstrings(nodes: list[ast.AST]) -> set[int]:
     found: set[int] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
             first = node.body[0]
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
@@ -58,13 +58,14 @@ def _docstrings(tree: ast.Module) -> set[int]:
 
 def _violations(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(), filename=str(path))
-    docstrings = _docstrings(tree)
+    nodes = list(ast.walk(tree))
+    docstrings = _docstrings(nodes)
     found: list[str] = []
 
     def flag(node: ast.AST, what: str) -> None:
         found.append(f"{path.relative_to(REPO)}:{node.lineno}: {what}")  # pyright: ignore[reportAttributeAccessIssue]
 
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import) and any(alias.name.split(".")[0] == "xacro" for alias in node.names):
             flag(node, "imports xacro")
         elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "xacro":

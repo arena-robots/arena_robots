@@ -224,3 +224,10 @@
 	update = none
 	robot = h1_2
 	sparse = robots/h1_2_description/meshes
+[submodule "arena_robots/components/arm/wx250s/meshes"]
+	path = arena_robots/components/arm/wx250s/meshes
+	url = https://github.com/Interbotix/interbotix_ros_manipulators.git
+	branch = jazzy
+	update = none
+	component = arm/wx250s gripper/wx250s
+	sparse = interbotix_ros_xsarms/interbotix_xsarm_descriptions/meshes/mobile_wx250s_meshes

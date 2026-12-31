@@ -1,0 +1,104 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <material name="wx250s_gripper_black">
+    <color rgba="0.1 0.1 0.1 1"/>
+  </material>
+
+  <xacro:macro name="wx250s_gripper" params="tf_prefix parent *origin">
+    <link name="${tf_prefix}mount"/>
+    <joint name="${tf_prefix}mount_joint" type="fixed">
+      <xacro:insert_block name="origin"/>
+      <parent link="${parent}"/>
+      <child link="${tf_prefix}mount"/>
+    </joint>
+    <joint name="${tf_prefix}bar_joint" type="fixed">
+      <origin xyz="0 0 0" rpy="0 ${-pi/2} 0"/>
+      <parent link="${tf_prefix}mount"/>
+      <child link="${tf_prefix}bar_link"/>
+    </joint>
+    <link name="${tf_prefix}bar_link">
+      <visual>
+        <origin xyz="-0.063 0 0" rpy="0 0 ${pi/2}"/>
+        <geometry>
+          <mesh filename="package://arena_robots/components/arm/wx250s/meshes/interbotix_ros_xsarms/interbotix_xsarm_descriptions/meshes/mobile_wx250s_meshes/gripper_bar.stl" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="wx250s_gripper_black"/>
+      </visual>
+      <visual>
+        <origin xyz="-0.063 0 0" rpy="0 0 ${pi/2}"/>
+        <geometry>
+          <mesh filename="package://arena_robots/components/arm/wx250s/meshes/interbotix_ros_xsarms/interbotix_xsarm_descriptions/meshes/mobile_wx250s_meshes/gripper_prop.stl" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="wx250s_gripper_black"/>
+      </visual>
+      <collision>
+        <origin xyz="0.014 0 0.0106" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.028 0.1034 0.0493"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0.009687 0.0000008177 0.004962" rpy="0 0 ${pi/2}"/>
+        <mass value="0.038539"/>
+        <inertia ixx="0.0000080048" iyy="0.0000295456" izz="0.0000291743" ixy="-0.0000000008" ixz="0.0000003189" iyz="-0.0000013893"/>
+      </inertial>
+    </link>
+    <joint name="${tf_prefix}left_finger" type="prismatic">
+      <origin xyz="0.023 0 0" rpy="0 0 0"/>
+      <parent link="${tf_prefix}bar_link"/>
+      <child link="${tf_prefix}left_finger_link"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="0.015" upper="0.037" effort="5" velocity="1"/>
+      <dynamics friction="0.1"/>
+    </joint>
+    <link name="${tf_prefix}left_finger_link">
+      <visual>
+        <origin xyz="0 0.005 0" rpy="${pi} ${pi} 0"/>
+        <geometry>
+          <mesh filename="package://arena_robots/components/arm/wx250s/meshes/interbotix_ros_xsarms/interbotix_xsarm_descriptions/meshes/mobile_wx250s_meshes/gripper_finger.stl" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="wx250s_gripper_black"/>
+      </visual>
+      <collision>
+        <origin xyz="0.0156 -0.003 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.0553 0.016 0.029"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0.013816 0 0" rpy="${pi} ${pi} ${pi/2}"/>
+        <mass value="0.016246"/>
+        <inertia ixx="0.000004731" iyy="0.0000015506" izz="0.0000037467" ixy="-0.000000456" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+    <joint name="${tf_prefix}right_finger" type="prismatic">
+      <origin xyz="0.023 0 0" rpy="0 0 0"/>
+      <parent link="${tf_prefix}bar_link"/>
+      <child link="${tf_prefix}right_finger_link"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-0.037" upper="-0.015" effort="5" velocity="1"/>
+      <dynamics friction="0.1"/>
+      <mimic joint="${tf_prefix}left_finger" multiplier="-1" offset="0"/>
+    </joint>
+    <link name="${tf_prefix}right_finger_link">
+      <visual>
+        <origin xyz="0 -0.005 0" rpy="0 ${pi} 0"/>
+        <geometry>
+          <mesh filename="package://arena_robots/components/arm/wx250s/meshes/interbotix_ros_xsarms/interbotix_xsarm_descriptions/meshes/mobile_wx250s_meshes/gripper_finger.stl" scale="0.001 0.001 0.001"/>
+        </geometry>
+        <material name="wx250s_gripper_black"/>
+      </visual>
+      <collision>
+        <origin xyz="0.0156 0.003 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.0553 0.016 0.029"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0.013816 0 0" rpy="0 ${pi} ${pi/2}"/>
+        <mass value="0.016246"/>
+        <inertia ixx="0.000004731" iyy="0.0000015506" izz="0.0000037467" ixy="0.000000456" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+</robot>

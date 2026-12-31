@@ -1,0 +1,37 @@
+xacro:
+  include: "$(find arena_robots)/components/gripper/wx250s/wx250s_gripper.urdf.xacro"
+  macro: wx250s_gripper
+  attach:
+    tf_prefix: "${prefix}${mount}_"
+    parent: "${prefix}${parent}"
+
+ros2_control:
+  joints:
+    - name: "${prefix}${mount}_left_finger"
+      command_interfaces: [position]
+      state_interfaces: [position, velocity]
+    - name: "${prefix}${mount}_right_finger"
+      state_interfaces: [position, velocity]
+      mimic: true
+
+control:
+  controller: "${mount}_controller"
+  type: position_controllers/GripperActionController
+  ros__parameters:
+    joint: "${prefix}${mount}_left_finger"
+    action_monitor_rate: 20.0
+    goal_tolerance: 0.002
+    allow_stalling: true
+
+caps:
+  joint: "${prefix}${mount}_left_finger"
+  controller: "${mount}_controller"
+  moveit:
+    srdf:
+      package: arena_robots
+      path: components/gripper/wx250s/srdf/wx250s_gripper.srdf.xacro
+    args:
+      prefix: "${prefix}"
+      mount: "${mount}"
+power:
+  static_power_w: 0.6

@@ -1,0 +1,19 @@
+joint_limits:
+  "${prefix}${mount}_waist":
+    has_acceleration_limits: true
+    max_acceleration: 5.0
+  "${prefix}${mount}_shoulder":
+    has_acceleration_limits: true
+    max_acceleration: 5.0
+  "${prefix}${mount}_elbow":
+    has_acceleration_limits: true
+    max_acceleration: 5.0
+  "${prefix}${mount}_forearm_roll":
+    has_acceleration_limits: true
+    max_acceleration: 5.0
+  "${prefix}${mount}_wrist_angle":
+    has_acceleration_limits: true
+    max_acceleration: 5.0
+  "${prefix}${mount}_wrist_rotate":
+    has_acceleration_limits: true
+    max_acceleration: 5.0

@@ -316,7 +316,8 @@ def test_a_component_gets_the_parameters_of_the_separate_node(train_mode):
     from rclpy.parameter import parameter_value_to_python
 
     entities, context = _entities("static", planner_only="false", train_mode=train_mode, sensors=True)
-    separate = {name: _all_params(node, context, name) for name, node in _separate(entities, context).items() if name in {*_managed("static", planner_only="false", sensors=True), MANAGER}}
+    managed = {*_managed("static", planner_only="false", sensors=True), MANAGER}
+    separate = {name: _all_params(node, context, name) for name, node in _separate(entities, context).items() if name in managed}
     requests = _load_requests(*_entities("static", planner_only="false", train_mode=train_mode, composition="true", sensors=True))
     assert set(requests) == set(separate)
     for name, request in requests.items():

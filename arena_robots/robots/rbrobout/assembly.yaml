@@ -17,23 +17,24 @@ mounts:
     rpy: [0, 0, 0]
     accepts: [imu]
     frame: vectornav
-  # top_cover0/lift0/arm0 have no defaults entry: standard on rbrobout_plus but not on
+  # top_cover0 and top have no defaults entry: standard on rbrobout_plus but not on
   # plain rbrobout, so each must be explicitly requested.
   top_cover0:
     parent: base_link
     xyz: [0, 0, -0.1]
     rpy: [0, 0, 0]
     accepts: [structure]
-  lift0:
+  top:
+    id: lift0
     parent: base_link
     xyz: [-0.76, 0, 0.18]
     rpy: [0, 0, 0]
     accepts: [lift]
-  arm0:
-    parent: "@lift0:top"
-    xyz: [0, 0, 0]
-    rpy: [0, 0, 0]
-    accepts: [arm]
+    slots:
+      top:
+        id: arm0
+        slots:
+          tool: {frame: gripper}
 defaults:
   lidar:
     - variant: sick_microscan3
