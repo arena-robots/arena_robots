@@ -57,11 +57,21 @@ class TestQuadrupedWithWx250s:
         names = [m.get("name") for m in ET.fromstring(_caps(robot, _PARTS).rendered_urdf()).findall("material")]
         assert len(names) == len(set(names))
 
-    def test_only_a_base_wider_than_the_back_gets_a_plate(self, robot: str) -> None:
+    def test_a_base_as_wide_as_the_back_gets_no_plate(self, robot: str) -> None:
         assert "arm_plate" not in _caps(robot, _PARTS).rendered_urdf()
+
+    @pytest.mark.requires_installed("arm/ur")
+    def test_a_base_wider_than_the_back_gets_a_plate(self, robot: str) -> None:
         assert _joint_x(_caps(robot, {"top": ["arm/ur5e"]}).rendered_urdf(), "arm_plate_joint") == pytest.approx(-0.0355)
 
-    def test_no_arm_counts_as_a_leg(self, robot: str) -> None:
+    @pytest.mark.parametrize(
+        "arm",
+        [
+            "wx250s",
+            pytest.param("ur5e", marks=pytest.mark.requires_installed("arm/ur")),
+            pytest.param("fr3", marks=pytest.mark.requires_installed("arm/fr3")),
+        ],
+    )
+    def test_no_arm_counts_as_a_leg(self, robot: str, arm: str) -> None:
         bare = leg_maps(_caps(robot, {}).rendered_urdf(), "base")
-        for arm in ("wx250s", "ur5e", "fr3"):
-            assert leg_maps(_caps(robot, {"top": [f"arm/{arm}"]}).rendered_urdf(), "base") == bare
+        assert leg_maps(_caps(robot, {"top": [f"arm/{arm}"]}).rendered_urdf(), "base") == bare

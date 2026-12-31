@@ -76,9 +76,15 @@ def test_older_names_say_what_to_write(robot: str, parts: dict[str, list[str]], 
     assert slot_notices(spec, parts) == notices
 
 
-def test_listed_paths_and_completion_use_the_written_names() -> None:
-    entry = f"rbkairos[top=arm/ur5e[tool={_GRIPPER}]]"
-    effort = next(path for path in entry_paths(entry) if path.path == "gripper.top.tool.max_effort")
+@pytest.mark.parametrize(
+    ("robot", "arm", "gripper"),
+    [
+        ("go1", "arm/wx250s", "gripper/wx250s"),
+        pytest.param("rbkairos", "arm/ur5e", _GRIPPER, marks=pytest.mark.requires_installed("rbkairos", "arm/ur", _GRIPPER)),
+    ],
+)
+def test_listed_paths_and_completion_use_the_written_names(robot: str, arm: str, gripper: str) -> None:
+    effort = next(path for path in entry_paths(f"{robot}[top={arm}[tool={gripper}]]") if path.path == "gripper.top.tool.max_effort")
     assert (effort.part, effort.relative) == ("top[tool]", "max_effort")
-    assert complete("rbkairos[top=arm/ur5e[too") == ["rbkairos[top=arm/ur5e[tool="]
-    assert complete(f"rbkairos[top=arm/ur5e[tool={_GRIPPER}[max_e") == [f"rbkairos[top=arm/ur5e[tool={_GRIPPER}[max_effort="]
+    assert complete(f"{robot}[top={arm}[too") == [f"{robot}[top={arm}[tool="]
+    assert complete(f"{robot}[top={arm}[tool={gripper}[max_e") == [f"{robot}[top={arm}[tool={gripper}[max_effort="]
