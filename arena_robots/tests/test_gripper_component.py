@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from arena_robots.assembly import Mount, Placement, ResolvedAssembly, build_request, resolve
-from arena_robots.catalog import Catalog, ComponentSpec, render_control_joints, render_effective_control, render_effective_sensors, render_wrapper_xacro
+from arena_robots.catalog import Catalog, ComponentSpec, limited_joints, render_control_joints, render_effective_control, render_effective_sensors, render_wrapper_xacro
 from arena_robots.Robot import RobotIdentifier
 from arena_robots.served_urdf import _inject_ros2_control_joints
 
@@ -84,6 +84,17 @@ class TestGripperChainsOntoArmTip:
         assert '<xacro:robotiq_gripper' in wrapper
         assert 'parent="$(arg prefix)top_tool0"' in wrapper
         assert "@top:tip" not in wrapper
+
+    def test_only_the_actuated_gripper_joint_keeps_its_limits(self) -> None:
+        _, resolved = _jackal_gripper_resolved()
+        assert limited_joints(resolved, Catalog(root=COMPONENTS_ROOT), "mujoco", prefix="") == [f"top_tool_{KNUCKLE}"]
+        assert limited_joints(resolved, Catalog(root=COMPONENTS_ROOT), "gazebo", prefix="") == []
+
+    def test_a_robot_that_enforces_its_limits_itself_keeps_them_on_every_joint(self) -> None:
+        jackal, resolved = _jackal_gripper_resolved()
+        tiago = RobotIdentifier("tiago").resolve_sync()
+        assert jackal.limited_joints(resolved, "mujoco") == [f"top_tool_{KNUCKLE}"]
+        assert tiago.limited_joints(resolved, "mujoco") == []
 
     def test_gripper_without_arm_raises_at_resolve(self) -> None:
         from arena_robots.assembly import AssemblyError

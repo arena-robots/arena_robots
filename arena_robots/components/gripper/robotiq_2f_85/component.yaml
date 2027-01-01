@@ -30,6 +30,7 @@ sensor:
         update_rate: 100
 
 ros2_control:
+  limits: [mujoco]
   joints:
     - name: "${prefix}${mount}_robotiq_85_left_knuckle_joint"
       command_interfaces: [position]

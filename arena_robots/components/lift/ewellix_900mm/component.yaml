@@ -9,6 +9,7 @@ frames:
   top: "${prefix}${mount}_ewellix_lift_top_link"
 
 ros2_control:
+  limits: [mujoco]
   joints:
     - name: "${prefix}${mount}_ewellix_lift_top_joint"
       command_interfaces: [position]

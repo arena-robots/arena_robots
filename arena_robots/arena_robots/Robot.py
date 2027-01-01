@@ -18,7 +18,7 @@ from arena_robots import preset as preset_mod
 from arena_robots import slots, urdf_facts
 from arena_robots.acoustic_profile import effective_profile
 from arena_robots.caps import MobileSpec, RobotCaps
-from arena_robots.catalog import Catalog, render_effective_sensors
+from arena_robots.catalog import Catalog, limited_joints, render_effective_sensors
 from arena_robots.Sensor import SensorSpec, fill_frames
 
 _CATALOG = Catalog()
@@ -352,6 +352,18 @@ class RobotView(PathView):
         assert self.assembly is not None
         resolved = assembly_mod.apply_frame_overrides(resolved, frames or {})
         return render_effective_sensors(resolved, _CATALOG, prefix=self.assembly.prefix)
+
+    def limited_joints(self, resolved: assembly_mod.ResolvedAssembly, sim: str) -> list[str]:
+        """The joints the parts of ``resolved`` ask command limits for in ``sim``, none when the robot's own control config enforces the limits of every joint there."""
+        joints = limited_joints(resolved, _CATALOG, sim, prefix="" if self.assembly is None else self.assembly.prefix)
+        return [] if joints and self._enforces_command_limits(sim) else joints
+
+    def _enforces_command_limits(self, sim: str) -> bool:
+        control = self.model_params.control
+        if control is None or control.config is None:
+            return False
+        manager = self.control_config(sim).get("controller_manager", {})
+        return bool(manager.get("ros__parameters", {}).get("enforce_command_limits", False))
 
     def resolve_policy(self, policy: str | None = None) -> policies_mod.PolicyAssemblySpec | None:
         """Resolve an optional assembly policy variant against this robot's policies."""

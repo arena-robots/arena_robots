@@ -6,6 +6,7 @@ xacro:
     parent: "${prefix}${parent}"
 
 ros2_control:
+  limits: [mujoco]
   joints:
     - name: "${prefix}${mount}_fr3_finger_joint1"
       command_interfaces: [position]

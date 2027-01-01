@@ -136,6 +136,17 @@ def _ensure_effort_state(root: ET.Element) -> None:
                 ET.SubElement(joint, 'state_interface', {'name': 'effort'})
 
 
+def _limit_only(root: ET.Element, joints: Collection[str]) -> None:
+    """Turn the command limits off on every ``<ros2_control>`` joint outside ``joints``."""
+    for control in root.iter('ros2_control'):
+        for joint in control.findall('joint'):
+            if joint.get('name') in joints:
+                continue
+            for limits in joint.findall('limits'):
+                joint.remove(limits)
+            ET.SubElement(joint, 'limits', {'enable': 'false'})
+
+
 _GAZEBO_ROS2_CONTROL_PLUGIN = 'gz_ros2_control/GazeboSimSystem'
 DRIVE_PARAMS = ('kp', 'kd', 'effort')
 DRIVE_TRAIN_KEYS = ('armature', 'frictionloss')
@@ -498,8 +509,9 @@ def serve(
     sensor_topic_patches: Sequence[tuple[str, str, str]] = (),
     drives: Mapping[str, DriveSpec] | None = None,
     policy: str | None = None,
+    limited_joints: Collection[str] = (),
 ) -> ServedURDF:
-    """The URDF a simulator loads, its ``noiseless`` sensor kinds without noise, written under ``<tempdir>/arena_robots/<sha256>.urdf``."""
+    """The URDF a simulator loads, its ``noiseless`` sensor kinds without noise, only ``limited_joints`` keeping command limits when it names any, written under ``<tempdir>/arena_robots/<sha256>.urdf``."""
     root, joints = _document(view, parts, frames, xacro_args or {})
     _absolute_mesh_uris(root, str(view.path / "urdf"))
     if optim:
@@ -513,6 +525,8 @@ def serve(
         _apply_initial_positions(root, spec.initial_positions)
     _ensure_effort_state(root)
     _apply_drives(root, drives or {})
+    if limited_joints:
+        _limit_only(root, limited_joints)
     _patch_sensor_topics(root, sensor_topic_patches)
 
     data = ET.tostring(root, encoding="utf-8", method="xml", xml_declaration=True)
