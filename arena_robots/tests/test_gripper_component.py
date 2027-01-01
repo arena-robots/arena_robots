@@ -60,6 +60,10 @@ class TestGripperComponentSpec:
         assert spec.control["type"] == "parallel_gripper_action_controller/GripperActionController"
         assert spec.control["ros__parameters"]["joint"] == f"${{prefix}}${{mount}}_{KNUCKLE}"
 
+    def test_every_gripper_takes_the_same_action(self, spec: ComponentSpec) -> None:
+        types = {path.parent.name: ComponentSpec.from_yaml(path).control["type"] for path in (COMPONENTS_ROOT / "gripper").glob("*/component.yaml")}
+        assert types == dict.fromkeys(types, spec.control["type"])
+
     def test_caps_block_shape(self, spec: ComponentSpec) -> None:
         assert spec.caps["joint"] == f"${{prefix}}${{mount}}_{KNUCKLE}"
         assert spec.caps["controller"] == "${mount}_controller"
