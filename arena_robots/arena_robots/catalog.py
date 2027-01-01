@@ -23,7 +23,8 @@ decides what a placement's sensor declarations *say*, not how they get instantia
         # sensor's other outputs (SensorSpec.bringup), simulators skip it.
         # one entry per gz output the component contributes (a component is a
         # LIST of outputs, e.g. gpu_lidar -> laserscan + pointcloud)
-    ros2_control:      # OPTIONAL (arm components only); absent -> []
+    ros2_control:      # OPTIONAL (joint-bearing components only); absent -> []
+      limits: [mujoco] # OPTIONAL: simulators whose physics needs the URDF limits on the commanded joints
       joints:
         - {name: <joint name template>, command_interfaces: [...], state_interfaces: [...]}
     control:           # OPTIONAL; absent -> {}
@@ -77,7 +78,7 @@ import yaml
 from ament_index_python.packages import get_package_share_path
 from arena_rclpy_mixins.yaml_replace import YAMLReplacer
 
-from arena_robots.assembly import Mount, ResolvedAssembly
+from arena_robots.assembly import Mount, Placement, ResolvedAssembly
 from arena_robots.Sensor import SensorSpec
 
 if typing.TYPE_CHECKING:
@@ -110,6 +111,8 @@ class ComponentSpec:
     :func:`render_control_joints`, then injected post-render into the chassis's
     own ``ros2_control`` tag (arena_simulation_setup's urdf loader,
     ``_inject_ros2_control_joints``, arm-on-any-chassis merge)."""
+    limited_in: list[str] = attrs.field(factory=list)
+    """Simulators whose physics needs the URDF limits on the commanded joints."""
     control: dict[str, object] = attrs.field(factory=dict)
     """Un-rendered ``control`` block (``controller``/``type``/``ros__parameters``);
     empty for components with no controller. Render per-placement via
@@ -154,6 +157,10 @@ class ComponentSpec:
         if not isinstance(joints, list):
             raise ValueError(f"component.yaml at {path}: 'ros2_control.joints' must be a list; got {type(joints).__name__}")
 
+        limited_in = ros2_control.get('limits', []) if isinstance(ros2_control, dict) else []
+        if not isinstance(limited_in, list):
+            raise ValueError(f"component.yaml at {path}: 'ros2_control.limits' must be a list of simulators; got {limited_in!r}")
+
         control = data.get('control', {})
         if not isinstance(control, dict):
             raise ValueError(f"component.yaml at {path}: 'control' must be a mapping; got {type(control).__name__}")
@@ -181,6 +188,7 @@ class ComponentSpec:
             args=dict(xacro.get('args', {})),
             sensor_gz=[dict(entry) for entry in gz],
             ros2_control_joints=[dict(joint) for joint in joints],
+            limited_in=[str(sim) for sim in limited_in],
             control=dict(control),
             caps=dict(caps),
             frames={str(k): str(v) for k, v in frames.items()},
@@ -496,13 +504,7 @@ def render_control_joints(resolved: ResolvedAssembly, catalog: Catalog, *, prefi
         component = catalog.get(placement.type, placement.variant)
         if not component.ros2_control_joints:
             continue
-        context: dict[str, typing.Any] = {
-            'mount': _frame_stem(placement.mount),
-            'variant': placement.variant,
-            'prefix': prefix,
-            **placement.params,
-            **placement.overrides,
-        }
+        context = _joint_context(placement, prefix)
         joints = YAMLReplacer(context).replace(copy.deepcopy(component.ros2_control_joints))
         if any(joint.get('initial_value') == STOW for joint in joints):
             stow = _stow_values(component, context)
@@ -511,6 +513,28 @@ def render_control_joints(resolved: ResolvedAssembly, catalog: Catalog, *, prefi
                     joint['initial_value'] = stow[joint['name']]
         out.extend(joints)
     return out
+
+
+def limited_joints(resolved: ResolvedAssembly, catalog: Catalog, sim: str, *, prefix: str = 'robot_') -> list[str]:
+    """The commanded joints of every placement whose component names ``sim`` in ``ros2_control.limits``, sorted."""
+    out: set[str] = set()
+    for placement in resolved.placements:
+        component = catalog.get(placement.type, placement.variant)
+        if sim not in component.limited_in:
+            continue
+        joints = YAMLReplacer(_joint_context(placement, prefix)).replace(copy.deepcopy(component.ros2_control_joints))
+        out.update(str(joint['name']) for joint in joints if joint.get('command_interfaces'))
+    return sorted(out)
+
+
+def _joint_context(placement: Placement, prefix: str) -> dict[str, typing.Any]:
+    return {
+        'mount': _frame_stem(placement.mount),
+        'variant': placement.variant,
+        'prefix': prefix,
+        **placement.params,
+        **placement.overrides,
+    }
 
 
 STOW = 'stow'

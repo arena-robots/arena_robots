@@ -21,6 +21,7 @@ sensor:
       frame: "${prefix}${mount}_link"
       bringup: true       # optional, default false: the robot's bringup publishes this output
 ros2_control:             # joint-bearing parts only (arms): control-joint patch
+  limits: [mujoco]        # optional: simulators whose physics needs the URDF limits on the commanded joints (config/setup/README.md)
   joints: [...]           # rendered by catalog.render_control_joints, injected post-render
 control: {...}            # controller block deep-merged into the chassis control.yaml, also templated on the part's cap overrides
 caps: {...}               # full shape of the <cap> section of caps.yaml, rendered per placement

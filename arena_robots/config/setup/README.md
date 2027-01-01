@@ -87,13 +87,21 @@ A name the robot does not declare raises.
 
 `limits` selects the joints whose commands the ros2_control controller manager
 limits to the URDF limits, in every simulator that runs one. A robot that does
-not set it takes the env's `robot.limits` launch argument, `false` by default.
+not set it takes the env's `robot.limits` launch argument, `auto` by default.
 
 | Selection | Setup file | Inline | All robots of the env |
 | --- | --- | --- | --- |
+| the joints whose part asks for it | not set | `robot:=jackal` | `robot.limits:=auto` |
 | every joint | `limits: true` | `robot:=jackal[limits=true]` | `robot.limits:=true` |
 | no joint | `limits: false` | `robot:=jackal[limits=false]` | `robot.limits:=false` |
 | these joints | `limits: [left_elbow_joint, right_elbow_joint]` | `robot:=g1[limits=[left_elbow_joint,right_elbow_joint]]` | `robot.limits:=[left_elbow_joint,right_elbow_joint]` |
+
+A part asks with `limits: [mujoco]` under `ros2_control:` in its `component.yaml`,
+a list of the simulators whose physics needs them. `lift/ewellix_900mm`,
+`gripper/franka_hand` and `gripper/robotiq_2f_85` do, since their controllers pass
+a new target on in one step. It counts in MuJoCo's physics (`sim:=mujoco`, and
+`sim:=gazebo` by default). Gazebo's own physics (`sim.physics:=gazebo`) keeps the
+grippers within their limits by itself and does not move the ewellix lift.
 
 A joint list takes exact names of `<ros2_control>` joints that have a command
 interface. A robot with any other name is refused when it is added, with the

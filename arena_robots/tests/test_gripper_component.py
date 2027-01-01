@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from arena_robots.assembly import Mount, Placement, ResolvedAssembly, build_request, resolve
-from arena_robots.catalog import Catalog, ComponentSpec, render_control_joints, render_effective_control, render_effective_sensors, render_wrapper_xacro
+from arena_robots.catalog import Catalog, ComponentSpec, limited_joints, render_control_joints, render_effective_control, render_effective_sensors, render_wrapper_xacro
 from arena_robots.Robot import RobotIdentifier
 from arena_robots.served_urdf import _inject_ros2_control_joints
 
@@ -114,6 +114,11 @@ class TestGripperChainsOntoArmTip:
         assert {"top_controller", "top_tool_controller"} <= set(extra)
         assert merged["top_tool_controller"]["ros__parameters"]["joint"] == f"top_tool_{KNUCKLE}"
         assert merged["controller_manager"]["ros__parameters"]["top_tool_controller"] == {"type": "parallel_gripper_action_controller/GripperActionController"}
+
+    def test_only_the_actuated_gripper_joint_keeps_its_limits(self) -> None:
+        _, resolved = _jackal_gripper_resolved()
+        assert limited_joints(resolved, Catalog(root=COMPONENTS_ROOT), "mujoco", prefix="") == [f"top_tool_{KNUCKLE}"]
+        assert limited_joints(resolved, Catalog(root=COMPONENTS_ROOT), "gazebo", prefix="") == []
 
     def test_gripper_caps_render_as_gripper_spec(self) -> None:
         from arena_robots.caps import RobotCaps

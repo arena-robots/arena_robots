@@ -18,7 +18,7 @@ from arena_robots import preset as preset_mod
 from arena_robots import slots, urdf_facts
 from arena_robots.acoustic_profile import effective_profile
 from arena_robots.caps import MobileSpec, RobotCaps
-from arena_robots.catalog import Catalog, render_effective_sensors
+from arena_robots.catalog import Catalog, limited_joints, render_effective_sensors
 from arena_robots.Sensor import SensorSpec, fill_frames
 
 _CATALOG = Catalog()
@@ -352,6 +352,10 @@ class RobotView(PathView):
         assert self.assembly is not None
         resolved = assembly_mod.apply_frame_overrides(resolved, frames or {})
         return render_effective_sensors(resolved, _CATALOG, prefix=self.assembly.prefix)
+
+    def limited_joints(self, resolved: assembly_mod.ResolvedAssembly, sim: str) -> list[str]:
+        """The joints the parts of ``resolved`` ask command limits for in ``sim``."""
+        return limited_joints(resolved, _CATALOG, sim, prefix="" if self.assembly is None else self.assembly.prefix)
 
     def resolve_policy(self, policy: str | None = None) -> policies_mod.PolicyAssemblySpec | None:
         """Resolve an optional assembly policy variant against this robot's policies."""
