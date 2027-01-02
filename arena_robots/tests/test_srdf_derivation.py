@@ -8,9 +8,9 @@ from arena_robots import urdf_facts
 from arena_robots.assembly import RequestPart
 from arena_robots.caps import RobotCaps, moveit_joint_limits, srdf_document, srdf_group, srdf_group_states, srdf_joint_states
 from arena_robots.Robot import RobotIdentifier
+from arena_robots.served_urdf import canonical
 from arena_robots.urdf_facts import JointLimit
 
-GOLDEN_DIR = Path(__file__).parent / "golden"
 TIAGO_ARM_JOINTS = [f"arm_{i}_joint" for i in range(1, 8)]
 SRDF = """<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="prefix" default="p_"/>
@@ -113,7 +113,7 @@ class TestChainJoints:
             urdf_facts.chain_joints(URDF, "l1", "finger_link")
 
     def test_the_tiago_arm_is_its_seven_joints(self) -> None:
-        urdf = (GOLDEN_DIR / "tiago_default.urdf").read_text()
+        urdf = canonical(RobotIdentifier("tiago").resolve_sync(), {})
         assert urdf_facts.chain_joints(urdf, "torso_lift_link", "arm_tool_link") == TIAGO_ARM_JOINTS
 
 

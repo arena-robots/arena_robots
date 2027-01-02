@@ -7,14 +7,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from arena_robots import ARENA_ROBOTS_DIR
 from arena_robots.assembly import resolve
 from arena_robots.request import InstanceRequest
 from arena_robots.Robot import RobotIdentifier
 from arena_robots.SetupFile import Config
 from arena_robots.urdf_facts import _box_triangles, _cylinder_triangles, _mesh_triangles
 
-GOLDEN_DIR = Path(__file__).parent / "golden"
-ROBOT_NAMES = sorted(p.name.removesuffix("_default.urdf") for p in GOLDEN_DIR.glob("*_default.urdf"))
+ROBOT_NAMES = sorted(p.parent.name for p in Path(ARENA_ROBOTS_DIR).glob("robots/*/assembly.yaml"))
 MAX_GAP = 0.002
 FOOT_AREA = 2e-4
 ON_LEGS = {"rplidar"}

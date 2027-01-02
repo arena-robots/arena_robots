@@ -3,18 +3,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from arena_robots import ARENA_ROBOTS_DIR
 from arena_robots.Robot import RobotIdentifier
 from arena_robots.Sensor import SensorSpec, fill_frames, plugin_bridge_rows
+from arena_robots.served_urdf import canonical
 from arena_robots.urdf_facts import sensor_frames
 
-GOLDEN_DIR = Path(__file__).parent / "golden"
-GOLDEN_ROBOTS = sorted(p.name.removesuffix("_default.urdf") for p in GOLDEN_DIR.glob("*_default.urdf"))
+ROBOTS = sorted(p.parent.name for p in Path(ARENA_ROBOTS_DIR).glob("robots/*/assembly.yaml") if p.parent.name != "fr3")
 POSE_ROW = ("/model/r/pose", "pose", "geometry_msgs/msg/PoseStamped", "gz.msgs.Pose")
 ODOMETRY_ROW = ("/model/r/odometry", "odom", "nav_msgs/msg/Odometry", "gz.msgs.Odometry")
 
 
-def _golden(robot: str) -> str:
-    return (GOLDEN_DIR / f"{robot}_default.urdf").read_text()
+def _urdf(robot: str) -> str:
+    return canonical(RobotIdentifier(robot).resolve_sync(), {}, contact=False)
 
 
 def _model(*plugins: str) -> str:
@@ -25,18 +26,18 @@ def _plugin(filename: str, **fields: str) -> str:
     return f'<plugin filename="{filename}" name="p">' + "".join(f"<{key}>{value}</{key}>" for key, value in fields.items()) + "</plugin>"
 
 
-@pytest.mark.parametrize("robot", GOLDEN_ROBOTS)
+@pytest.mark.parametrize("robot", ROBOTS)
 def test_effective_sensor_frames_are_the_frames_of_their_urdf_sensors(robot):
-    frames = sensor_frames(_golden(robot))
+    frames = sensor_frames(_urdf(robot))
     view = RobotIdentifier(robot).resolve_sync()
     assert {s.name: s.frame for s in view.effective_sensors({})} == {s.name: frames[s.sensor] for s in view.effective_sensors({})}
 
 
-@pytest.mark.parametrize("robot", GOLDEN_ROBOTS)
-def test_filling_the_effective_sensors_with_the_golden_frames_changes_nothing(robot):
+@pytest.mark.parametrize("robot", ROBOTS)
+def test_filling_the_effective_sensors_with_the_rendered_frames_changes_nothing(robot):
     view = RobotIdentifier(robot).resolve_sync()
     sensors = view.effective_sensors({})
-    assert fill_frames(sensors, lambda: _golden(robot)) == sensors
+    assert fill_frames(sensors, lambda: _urdf(robot)) == sensors
 
 
 def test_gz_frame_id_wins_over_the_reference_link_and_loses_its_leading_slash():
@@ -56,9 +57,9 @@ def test_fill_frames_rejects_a_sensor_the_urdf_lacks():
         fill_frames([SensorSpec(name="a", type="imu", topic="t", sensor="gone")], lambda: "<robot/>")
 
 
-@pytest.mark.parametrize("robot", GOLDEN_ROBOTS)
+@pytest.mark.parametrize("robot", ROBOTS)
 def test_every_robot_bridges_its_pose_and_nothing_else_from_plugins(robot):
-    assert plugin_bridge_rows(_golden(robot), "/model/r") == [POSE_ROW]
+    assert plugin_bridge_rows(_urdf(robot), "/model/r") == [POSE_ROW]
 
 
 def test_odometry_publisher_and_diff_drive_plugins_bridge_the_default_odometry_topic():

@@ -561,23 +561,15 @@ mast) stays inline in the robot's own xacro; it gets no mount or component entry
 
 ### Moving a robot's sensors to the component catalog
 
-1. **Golden capture first**: render the robot's current URDF via xacro in-container and
-   save to `tests/golden/<name>_default.urdf` (strip the container wrapper's non-XML
-   stdout prefix; verify it parses).
-2. Author/reuse `components/` entries (see [components/README.md](../components/README.md)).
-3. Write `assembly.yaml` with mount origins copied verbatim from the xacro invocations
+1. Author/reuse `components/` entries (see [components/README.md](../components/README.md)).
+2. Write `assembly.yaml` with mount origins copied verbatim from the xacro invocations
    (verify each sensor's actual parent link; robots differ).
-4. Strip ONLY the sensor invocations + now-unused includes from the chassis xacro,
+3. Strip ONLY the sensor invocations + now-unused includes from the chassis xacro,
    leaving no comment behind; never delete macro files, other robots may include
    them. Ensure
    the wrapper-contract args exist (`namespace`, `prefix`, `gazebo_classic`,
    `gazebo_ignition`) with defaults preserving the chassis's existing values.
-5. `tests/test_default_morphology.py` parametrizes over every `tests/golden/*_default.urdf`
-   automatically, so the robot is now covered: effective-sensors consistency
-   (`effective_sensors({})` has unique names under the namespace) and canonicalized URDF
-   structural comparison against the golden from step 1.
-6. The golden reproduces known drift byte-identically; this move is not a bug-fix
-   opportunity. Dead (env-gated Gazebo-Classic) blocks stay untouched.
+4. This move is not a bug-fix opportunity. Dead (env-gated Gazebo-Classic) blocks stay untouched.
 
 ### `preset.yaml`: a robot that is a base robot with parts
 
@@ -652,7 +644,7 @@ their URDFs reference `package://jackal_description/…` etc., supplied by
    only seats it, such as `fr3`), a robot without one is immobile. Add `arm` and/or `lift` sections
    if the robot has those subsystems.
 4. (Optional) add `urdf/<name>.urdf.xacro` and/or a `meshes/` submodule.
-   For component-catalog sensors, add `assembly.yaml` + a golden (see "Moving a
+   For component-catalog sensors, add `assembly.yaml` (see "Moving a
    robot's sensors to the component catalog" above).
 5. If the robot ships an upstream ROS package, add it as a submodule with
    `robot = <name>` (and `update = none`) in `.gitmodules`.

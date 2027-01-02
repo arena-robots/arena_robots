@@ -15,7 +15,6 @@ from arena_robots.importing.attribution import LOCAL_URL, MESHES_DIR, MESHES_FIL
 
 ORG = "arena-robots"
 PACKAGE = Path("arena_robots")
-GOLDEN = PACKAGE / "tests" / "golden"
 
 
 @attrs.frozen
@@ -63,8 +62,8 @@ def _submodule(sdk: Path, rel: str, name: str, url: str, extra: dict[str, str]) 
     ]
 
 
-def unroll(arena: Path, robot: Path, golden: str | None, choice: typing.Literal["auto", "upstream", "mirror"]) -> Unrolled:
-    """Write the golden URDF, place the mesh attribution, and list the commands that land ``robot``."""
+def unroll(arena: Path, robot: Path, choice: typing.Literal["auto", "upstream", "mirror"]) -> Unrolled:
+    """Place the mesh attribution, and list the commands that land ``robot``."""
     sdk = arena / "arena_robots"
     name = robot.name
     rel = f"{(PACKAGE / 'robots' / name / MESHES_DIR).as_posix()}"
@@ -87,12 +86,7 @@ def unroll(arena: Path, robot: Path, golden: str | None, choice: typing.Literal[
             commands += _mirror(sdk, robot, rel)
             for stale in (robot / MESHES_FILE, *robot.glob("LICENSE.meshes.*")):
                 stale.unlink(missing_ok=True)
-    if golden is not None:
-        file = sdk / GOLDEN / f"{name}_default.urdf"
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(golden, encoding="utf-8")
-        written.append(str(file))
-    paths = [(PACKAGE / "robots" / name).as_posix(), *([".gitmodules"] if meshes is not None else []), *([(GOLDEN / f"{name}_default.urdf").as_posix()] if golden is not None else [])]
+    paths = [(PACKAGE / "robots" / name).as_posix(), *([".gitmodules"] if meshes is not None else [])]
     commands += [
         Command(_sh("git", "-C", sdk, "add", *paths)),
         Command(_sh("git", "-C", sdk, "commit", "-m", f"feature: add {name}")),

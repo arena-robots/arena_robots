@@ -51,18 +51,13 @@ def kinds(node: Yaml) -> set[str]:
     return set().union(*map(kinds, node)) if isinstance(node, list) else set()
 
 
-def rings(xml: str) -> int:
-    return max(
-        (int(n) for n in re.findall(r"<vertical>.*?<samples>(\d+)</samples>", xml, re.DOTALL)),
-        default=1,
-    )
-
-
 def sensors(kind: str, variant: str) -> set[str]:
     types = kinds(load(component(kind, variant) / "component.yaml").get("sensor"))
     out = {name for name, source in (("rgb", "image"), ("imu", "imu"), ("contact", "contact")) if source in types}
     if kind == "lidar":
         out.add("scan")
+        if any(re.search(r"<vertical>|gz_lidar|lidar_3d_plugin", file.read_text()) for file in component(kind, variant).glob("*.xacro")):
+            out.add("cloud")
     if kind == "camera" and types & {"depth", "pointcloud"}:
         out.add("depth")
     return out
@@ -92,10 +87,6 @@ def robot(folder: Path) -> Robot:
     has |= {cap for cap in ("arm", "gripper", "lift") if cap in caps or cap in parts}
     has |= {cap for cap in ("power", "acoustics") if cap in caps}
     has = has.union(*(sensors(kind, v) for kind, group in parts.items() for v in group))
-    urdf = ROOT / f"tests/golden/{base.name}_default.urdf"
-    lidars = re.findall(r'<sensor [^>]*type="gpu_lidar">.*?</sensor>', urdf.read_text(), re.DOTALL) if urdf.exists() else []
-    if any(rings(lidar) > 1 for lidar in lidars):
-        has.add("cloud")
     return {"base": base.name, "parts": parts, "has": sorted(has)}
 
 

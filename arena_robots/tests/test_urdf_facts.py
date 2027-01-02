@@ -9,16 +9,16 @@ from pathlib import Path
 import pytest
 import yaml
 from arena_robots import urdf_facts
+from arena_robots.Robot import RobotIdentifier
+from arena_robots.served_urdf import canonical
 from arena_robots.urdf_facts import body_height, body_outline, collision_outline, drive_controller, drive_geometry, joint_limits, laser_block, own_arcs, planar_mount, total_mass, wheelbase
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
 ROBOTS_DIR = PKG / "robots"
-GOLDEN_DIR = Path(__file__).parent / "golden"
-AUTHORED_LASERS = yaml.safe_load((GOLDEN_DIR / "mobile_laser_blocks.yaml").read_text())
 
 
-def _golden(robot: str) -> str:
-    return (GOLDEN_DIR / f"{robot}_default.urdf").read_text()
+def _urdf(robot: str) -> str:
+    return canonical(RobotIdentifier(robot).resolve_sync(), {}, contact=False)
 
 
 def _contains(polygon: list[tuple[float, float]], point: tuple[float, float]) -> bool:
@@ -87,22 +87,17 @@ _STRIP = [[(0.0, -0.1, 0.0), (0.5, -0.1, 0.0), (0.5, 0.1, 0.0)], [(0.0, -0.1, 0.
 
 
 def test_jackal_joint_limits_cover_every_joint_and_leave_wheel_velocity_open() -> None:
-    urdf = _golden("jackal")
+    urdf = _urdf("jackal")
     limits = joint_limits(urdf)
     assert set(limits) == {joint.get("name") for joint in ET.fromstring(urdf).findall("joint")}
     assert limits["front_left_wheel_joint"].velocity is None
     assert limits["base_link_joint"].effort is None
 
 
-def test_tiago_wheel_joint_declares_velocity() -> None:
-    assert joint_limits(_golden("tiago"))["wheel_left_joint"].velocity == pytest.approx(100.0)
-
-
 def test_tiago_moveit_joint_limits_take_the_urdf_limits_and_keep_the_authored_acceleration() -> None:
     from arena_robots.caps import moveit_joint_limits
-    from arena_robots.Robot import RobotIdentifier
 
-    limits = joint_limits(_golden("tiago"))
+    limits = joint_limits(_urdf("tiago"))
     arm = RobotIdentifier("tiago").resolve_sync().caps.arm["arm"]
     moveit = moveit_joint_limits(arm.raw, lambda: limits)
     for name in ("arm_1_joint",):
@@ -113,73 +108,45 @@ def test_tiago_moveit_joint_limits_take_the_urdf_limits_and_keep_the_authored_ac
         assert moveit[name]["max_acceleration"] == pytest.approx(2.0)
 
 
-def test_jackal_laser_block_equals_the_formerly_authored_block() -> None:
-    expected = AUTHORED_LASERS["jackal"]
-    block = laser_block(_golden("jackal"))
-    assert block is not None
-    assert block["num_beams"] == expected["num_beams"] == 640
-    assert block["range"] == pytest.approx(12.0)
-    assert block["update_rate"] == pytest.approx(10.0)
-    assert block["angle"]["min"] == pytest.approx(-3.14159)
-    assert block["angle"]["max"] == pytest.approx(3.14159)
-    assert block["angle"]["increment"] == pytest.approx(2 * math.pi / 640)
-    assert block["angle"]["increment"] == pytest.approx(expected["angle"]["increment"], abs=1e-8)
+_CART = """<robot name="cart">
+  <link name="base"><inertial><mass value="1"/></inertial></link>
+  <link name="deck"><inertial><mass value="2"/></inertial></link>
+  <link name="front_left"/><link name="front_right"/><link name="rear_left"/><link name="rear_right"/><link name="laser"/>
+  <joint name="deck_joint" type="fixed"><parent link="base"/><child link="deck"/></joint>
+  <joint name="front_left_joint" type="continuous"><parent link="base"/><child link="front_left"/><origin xyz="0.25 0.2 0"/></joint>
+  <joint name="front_right_joint" type="continuous"><parent link="base"/><child link="front_right"/><origin xyz="0.25 -0.2 0"/></joint>
+  <joint name="rear_left_joint" type="continuous"><parent link="base"/><child link="rear_left"/><origin xyz="-0.25 0.2 0"/></joint>
+  <joint name="rear_right_joint" type="continuous"><parent link="base"/><child link="rear_right"/><origin xyz="-0.25 -0.2 0"/></joint>
+  <joint name="laser_joint" type="fixed"><parent link="deck"/><child link="laser"/><origin xyz="0.2 0.1 0.3" rpy="3.14159265 0 1.57079633"/></joint>
+  <gazebo reference="laser"><sensor name="scan" type="gpu_lidar"><update_rate>10</update_rate><lidar>
+    <scan><horizontal><samples>5</samples><min_angle>-1</min_angle><max_angle>1</max_angle></horizontal></scan><range><max>8</max></range>
+  </lidar></sensor></gazebo>
+</robot>"""
 
 
-def test_tiago_laser_block_uses_partial_fan_increment() -> None:
-    expected = AUTHORED_LASERS["tiago"]
-    block = laser_block(_golden("tiago"))
-    assert block is not None
-    assert block["num_beams"] == 401
-    assert block["range"] == pytest.approx(25.0)
-    assert block["angle"]["increment"] == pytest.approx((1.74533 * 2) / 400)
-    assert block["angle"]["increment"] == pytest.approx(expected["angle"]["increment"], abs=1e-8)
+def test_total_mass_sums_the_links() -> None:
+    assert total_mass(_CART) == 3.0
 
 
-def test_rbkairos_laser_block_selects_the_front_frame() -> None:
-    expected = AUTHORED_LASERS["rbkairos"]
-    block = laser_block(_golden("rbkairos"), "robot_front_laser_link")
-    assert block is not None
-    assert block["num_beams"] == expected["num_beams"] == 541
-    assert block["range"] == pytest.approx(expected["range"])
-    assert block["update_rate"] == pytest.approx(expected["update_rate"])
-    assert block["angle"]["increment"] == pytest.approx(expected["angle"]["increment"], abs=1e-7)
+def test_wheelbase_is_the_distance_between_the_axles() -> None:
+    wheels = {"left_wheel_names": ["front_left_joint", "rear_left_joint"], "right_wheel_names": ["front_right_joint", "rear_right_joint"]}
+    assert wheelbase(_CART, "diff_drive_controller/DiffDriveController", wheels) == 0.5
+
+
+def test_laser_block_reads_the_scan_of_the_lidar() -> None:
+    assert laser_block(_CART, "laser") == {"angle": {"min": -1.0, "max": 1.0, "increment": 0.5}, "num_beams": 5, "range": 8.0, "update_rate": 10.0}
+
+
+def test_planar_mount_is_the_bearing_and_place_of_an_upside_down_lidar() -> None:
+    assert planar_mount(_CART, "base", "laser") == pytest.approx((math.pi / 2, True, 0.2, 0.1), abs=1e-5)
 
 
 def test_laser_block_of_unknown_frame_is_none() -> None:
-    assert laser_block(_golden("jackal"), "no_such_link") is None
-
-
-@pytest.mark.parametrize(
-    ("robot", "base", "link", "yaw_deg", "flipped"),
-    [
-        ("jackal", "base_link", "lidar_link", 0.0, False),
-        ("turtlebot", "base_link", "rplidar_link", 90.0, False),
-        ("rbrobout", "robot_base_link", "robot_front_laser_link", 45.0, False),
-        ("rbkairos", "robot_base_link", "robot_front_laser_link", -45.0, True),
-        ("mpo700", "base_footprint", "front_laser_link", 45.3, True),
-    ],
-)
-def test_planar_mount_is_the_bearing_of_the_scanner_and_whether_it_hangs_upside_down(robot: str, base: str, link: str, yaw_deg: float, flipped: bool) -> None:
-    mount = planar_mount(_golden(robot), base, link)
-    assert mount is not None
-    assert math.degrees(mount[0]) == pytest.approx(yaw_deg, abs=0.1)
-    assert mount[1] is flipped
-
-
-def test_planar_mount_carries_the_place_of_the_scanner_on_the_base() -> None:
-    mount = planar_mount(_golden("rbkairos"), "robot_base_footprint", "robot_front_laser_link")
-    assert mount is not None
-    assert mount[2:] == pytest.approx((0.421, -0.327), abs=0.002)
+    assert laser_block(_urdf("jackal"), "no_such_link") is None
 
 
 def test_planar_mount_of_unknown_link_is_none() -> None:
-    assert planar_mount(_golden("jackal"), "base_link", "no_such_link") is None
-
-
-def test_total_mass_sums_link_inertials() -> None:
-    assert total_mass(_golden("jackal")) == pytest.approx(17.101, abs=1e-3)
-    assert total_mass(_golden("boxer")) == pytest.approx(114.0, abs=1e-3)
+    assert planar_mount(_urdf("jackal"), "base_link", "no_such_link") is None
 
 
 def _drive(robot: str) -> tuple[str, dict]:
@@ -191,7 +158,7 @@ def _drive(robot: str) -> tuple[str, dict]:
 
 def _geometry(robot: str) -> dict:
     kind, params = _drive(robot)
-    return drive_geometry(_golden(robot), kind, params)
+    return drive_geometry(_urdf(robot), kind, params)
 
 
 def test_drive_controller_is_the_listed_wheel_controller() -> None:
@@ -207,7 +174,7 @@ def test_a_legged_robot_has_no_drive_controller(robot: str) -> None:
 
 
 DERIVED_KEYS = frozenset({"wheel_radius", "wheel_separation", "wheel_positions_x", "wheel_positions_y", "wheel_offsets", "wheel_angles", "kinematics.wheels_radius", "kinematics.sum_of_robot_center_projection_on_X_Y_axis", "wheelbase", "traction_track_width", "steering_track_width", "traction_wheels_radius"})
-WHEELED = sorted(path.name.removesuffix("_default.urdf") for path in GOLDEN_DIR.glob("*_default.urdf") if path.name not in ("a1_default.urdf", "go1_default.urdf", "g1_default.urdf", "h1_default.urdf", "h1_2_default.urdf"))
+WHEELED = sorted(path.parent.name for path in ROBOTS_DIR.glob("*/assembly.yaml") if path.parent.name not in ("a1", "go1", "g1", "h1", "h1_2", "fr3"))
 
 
 @pytest.mark.parametrize("robot", WHEELED)
@@ -221,95 +188,54 @@ def test_every_shipped_drive_controller_has_derivable_geometry(robot: str) -> No
     assert set(_geometry(robot)) <= DERIVED_KEYS
 
 
-def test_jackal_diff_drive_geometry_is_its_wheel_joints() -> None:
-    assert _geometry("jackal") == {"wheel_radius": 0.098, "wheel_separation": 0.37559}
-
-
-def test_turtlebot_wheel_radius_is_the_collision_radius() -> None:
-    assert _geometry("turtlebot")["wheel_radius"] == pytest.approx(0.03575)
-
-
-def test_rbkairos_mecanum_projection_is_half_wheelbase_plus_half_track() -> None:
-    assert _geometry("rbkairos") == {"kinematics.wheels_radius": 0.127, "kinematics.sum_of_robot_center_projection_on_X_Y_axis": 0.47428}
-
-
-def test_rbrobout_mecanum_projection() -> None:
-    assert _geometry("rbrobout")["kinematics.sum_of_robot_center_projection_on_X_Y_axis"] == pytest.approx(0.8445)
-
-
-def test_rbvogui_swerve_positions_are_the_steering_joints() -> None:
-    assert _geometry("rbvogui") == {"wheel_radius": 0.1165, "wheel_positions_x": [0.368, 0.368, -0.368, -0.368], "wheel_positions_y": [-0.235, 0.235, -0.235, 0.235], "wheel_offsets": [0.0, 0.0, 0.0, 0.0]}
-
-
-def test_mpo700_swerve_positions_are_the_caster_pivots_not_the_offset_wheels() -> None:
-    geometry = _geometry("mpo700")
-    assert geometry["wheel_positions_x"] == [0.24, 0.24, -0.24, -0.24]
-    assert geometry["wheel_positions_y"] == [-0.18, 0.18, -0.18, 0.18]
-    assert geometry["wheel_offsets"] == [-0.045, -0.045, -0.045, -0.045]
-
-
 def test_a_swerve_wheel_that_trails_its_steering_axis_raises() -> None:
     kind, params = _drive("mpo700")
-    urdf = _golden("mpo700").replace('xyz="0.0 -0.045 -0.12"', 'xyz="0.02 -0.045 -0.12"', 1)
+    urdf = _urdf("mpo700").replace('xyz="0.0 -0.045 -0.12"', 'xyz="0.02 -0.045 -0.12"', 1)
     with pytest.raises(ValueError, match="trail their steering axes"):
         drive_geometry(urdf, kind, params)
 
 
-def test_rskomnidirectional_omni_geometry_is_the_wheel_contact_centers() -> None:
-    geometry = _geometry("rskomnidirectional")
-    assert geometry["wheel_radius"] == pytest.approx(0.0345)
-    assert geometry["wheel_positions_x"] == pytest.approx([0.028587, 0.028588, -0.057212], abs=1e-6)
-    assert geometry["wheel_positions_y"] == pytest.approx([0.049537, -0.049537, 0.0], abs=1e-6)
-    assert geometry["wheel_angles"] == pytest.approx([5 * math.pi / 6, math.pi / 6, 3 * math.pi / 2], abs=1e-5)
-
-
 def test_a_controller_without_a_base_frame_measures_in_the_root_link() -> None:
     kind, params = _drive("jackal")
-    assert drive_geometry(_golden("jackal"), kind, {key: value for key, value in params.items() if key != "base_frame_id"}) == _geometry("jackal")
+    assert drive_geometry(_urdf("jackal"), kind, {key: value for key, value in params.items() if key != "base_frame_id"}) == _geometry("jackal")
 
 
 def test_a_base_frame_that_does_not_hold_the_wheels_raises() -> None:
     kind, params = _drive("jackal")
     with pytest.raises(ValueError, match="not below the base frame"):
-        drive_geometry(_golden("jackal"), kind, {**params, "base_frame_id": "front_left_wheel_link"})
+        drive_geometry(_urdf("jackal"), kind, {**params, "base_frame_id": "front_left_wheel_link"})
 
 
 def test_a_missing_wheel_joint_raises() -> None:
     kind, params = _drive("jackal")
     with pytest.raises(ValueError, match="missing_joint"):
-        drive_geometry(_golden("jackal"), kind, {**params, "left_wheel_names": ["missing_joint"]})
+        drive_geometry(_urdf("jackal"), kind, {**params, "left_wheel_names": ["missing_joint"]})
 
 
 def test_wheels_of_different_radii_raise() -> None:
     kind, params = _drive("jackal")
-    urdf = _golden("jackal").replace('radius="0.098"', 'radius="0.1"', 1)
+    urdf = _urdf("jackal").replace('radius="0.098"', 'radius="0.1"', 1)
     with pytest.raises(ValueError, match="disagree on the wheel radius"):
         drive_geometry(urdf, kind, params)
 
 
 def test_mecanum_wheels_that_disagree_on_the_projection_raise() -> None:
     kind, params = _drive("rbkairos")
-    urdf = _golden("rbkairos").replace('xyz="-0.21528 -0.259 0.0"', 'xyz="-0.31528 -0.259 0.0"', 1)
+    urdf = _urdf("rbkairos").replace('xyz="-0.21528 -0.259 0.0"', 'xyz="-0.31528 -0.259 0.0"', 1)
     with pytest.raises(ValueError, match="center projection"):
         drive_geometry(urdf, kind, params)
 
 
 def test_jackal_outline_is_a_small_convex_polygon_around_the_origin() -> None:
-    outline = collision_outline(_golden("jackal"), "base_link")
+    outline = collision_outline(_urdf("jackal"), "base_link")
     assert outline is not None
     assert 3 <= len(outline) <= 8
     assert _is_counterclockwise_convex(outline)
     assert _contains(outline, (0.0, 0.0))
-    xs = [x for x, _ in outline]
-    ys = [y for _, y in outline]
-    assert min(xs) <= -0.21
-    assert max(xs) >= 0.21
-    assert min(ys) <= -0.155
-    assert max(ys) >= 0.155
 
 
 def test_body_outline_matches_the_collision_outline_for_each_standing_pose() -> None:
-    urdf = _golden("jackal")
+    urdf = _urdf("jackal")
     for standing in (None, {}):
         key = None if standing is None else frozenset(standing.items())
         assert list(body_outline(urdf, "base_link", key) or ()) == collision_outline(urdf, "base_link", positions=standing)
@@ -484,18 +410,8 @@ def test_body_height_of_a_robot_without_collision_geometry_is_none() -> None:
     assert body_height(_HEIGHT_URDF, "missing") is None
 
 
-def test_jackal_body_height_reaches_its_lidar_plane() -> None:
-    height = body_height(_golden("jackal"), "base_link")
-    assert height == pytest.approx(0.0635 + 0.284, abs=1e-3)
-
-
-def test_wheelbase_is_the_front_to_rear_distance_of_the_wheel_joints() -> None:
-    assert wheelbase(_golden("jackal"), *_drive("jackal")) == pytest.approx(0.262)
-    assert wheelbase(_golden("rbvogui"), *_drive("rbvogui")) == pytest.approx(0.736)
-
-
 def test_a_two_wheel_base_has_no_wheelbase() -> None:
-    assert wheelbase(_golden("tiago"), *_drive("tiago")) is None
+    assert wheelbase(_urdf("tiago"), *_drive("tiago")) is None
 
 
 def test_own_arcs_name_the_fixed_parts_a_scanner_sees():

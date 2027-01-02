@@ -521,11 +521,10 @@ def robots_unroll(
         Field(description="where the meshes submodule points: upstream, the source repo, sparse, at the fetched commit, or mirror, an own repo arena-robots/<name>. auto takes upstream when all meshes come unchanged from one public repo"),
     ] = "auto",
 ) -> dict[str, Any]:
-    """Prepare the landing of an imported robot and return the commands that land it: meshes as a submodule, the .gitmodules entry, the commits in arena_robots and the metarepo. It writes the golden URDF and places the mesh attribution, runs no git command, pushes nothing and creates no repo. Commands marked outward leave this machine and are the user's. Refused while robots_check has errors or an installed simulator has no ok verdict on the current files."""
+    """Prepare the landing of an imported robot and return the commands that land it: meshes as a submodule, the .gitmodules entry, the commits in arena_robots and the metarepo. It places the mesh attribution, runs no git command, pushes nothing and creates no repo. Commands marked outward leave this machine and are the user's. Refused while robots_check has errors or an installed simulator has no ok verdict on the current files."""
     from arena_robots.importing import RobotImportError, attribution, verdicts
     from arena_robots.importing.findings import digest
     from arena_robots.importing.unroll import unroll
-    from arena_robots.served_urdf import default_morphology
 
     robot = _robots_dir() / name
     if not attribution.imported(robot):
@@ -537,7 +536,7 @@ def robots_unroll(
     if missing:
         raise ToolError("no ok preflight on the current files in " + ", ".join(f"{sim} ({why})" for sim, why in missing.items()), hint=f"robots_preflight([{name!r}], all_sims=true)")
     try:
-        done = unroll(cli.arena_dir(), robot, default_morphology(_view(name)), meshes)
+        done = unroll(cli.arena_dir(), robot, meshes)
     except RobotImportError as exc:
         raise _import_error(exc) from exc
     return {

@@ -383,27 +383,27 @@ def test_unroll_points_unchanged_public_meshes_at_the_source_repo(cart: Path, up
     path = cart / "meshes" / FILE
     path.write_text(path.read_text().replace(upstream.as_uri(), PUBLIC))
     before = digest(cart)
-    done = unroll(arena, cart, "<robot name='cart'/>", "auto")
+    done = unroll(arena, cart, "auto")
     assert done.meshes == "upstream"
     assert (cart / MESHES_FILE).is_file() and digest(cart) == before
-    assert unroll(arena, cart, "<robot name='cart'/>", "auto") == done
+    assert unroll(arena, cart, "auto") == done
     assert [command.run.split()[3] for command in done.commands if command.outward] == ["push", "push"]
     _run(done.commands, {PUBLIC: upstream.as_uri()})
     modules = _git(sdk, "config", "-f", ".gitmodules", "--list")
     assert "submodule.arena_robots/robots/cart/meshes.robot=cart" in modules and ".update=none" in modules
     assert "sparse=cart_description/meshes tools/grip_description/meshes" in modules
     assert _git(sdk, "rev-parse", "HEAD:arena_robots/robots/cart/meshes") == _git(upstream, "rev-parse", "HEAD")
-    assert (cart / MESHES_FILE).is_file() and (sdk / "arena_robots/tests/golden/cart_default.urdf").is_file()
+    assert (cart / MESHES_FILE).is_file()
     assert not [finding for finding in findings(cart, cart) if finding.check in ("import.attribution", "import.license")]
     assert _git(sdk, "status", "--porcelain") == "" and _git(arena, "log", "-1", "--format=%s") == "arena_robots: add cart"
 
 
 def test_unroll_puts_changed_meshes_into_an_own_repo(cart: Path, tmp_path: Path) -> None:
     arena, sdk = _checkout(cart)
-    done = unroll(arena, cart, None, "auto")
+    done = unroll(arena, cart, "auto")
     assert done.meshes == "mirror" and "local source" in done.reason
     with pytest.raises(RobotImportError, match="does not fit"):
-        unroll(arena, cart, None, "upstream")
+        unroll(arena, cart, "upstream")
     assert any(command.outward and command.run.startswith("gh repo create arena-robots/cart") for command in done.commands)
     mirror = tmp_path / "mirror.git"
     _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(mirror))

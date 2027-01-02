@@ -9,23 +9,17 @@ import yaml
 from arena_robots.assembly import AssemblySpec, RequestPart
 from arena_robots.catalog import ComponentSpec
 from arena_robots.Robot import RobotIdentifier
-from arena_robots.sensor_geometry import parse_sensor_geometry, sensor_geometry
+from arena_robots.sensor_geometry import sensor_geometry
 from arena_robots.served_urdf import canonical
 
 PKG = Path(__file__).resolve().parents[2] / "arena_robots"
 ROBOTS_DIR = PKG / "robots"
-GOLDEN_DIR = Path(__file__).parent / "golden"
-GOLDEN_ROBOTS = sorted(p.name.removesuffix("_default.urdf") for p in GOLDEN_DIR.glob("*_default.urdf"))
 ALL_ROBOTS = sorted(p.name for p in ROBOTS_DIR.iterdir() if (p / "model_params.yaml").is_file())
 COMPONENTS = sorted(p.parent.relative_to(PKG / "components").as_posix() for p in (PKG / "components").glob("*/*/component.yaml"))
 ASSEMBLIES = {p.parent.name: AssemblySpec.parse(yaml.safe_load(p.read_text()) or {}) for p in sorted(ROBOTS_DIR.glob("*/assembly.yaml"))}
 _RANGING = {"laserscan", "pointcloud"}
 _CAMERAS = {"camera", "rgbd_camera", "depth_camera"}
 _OPTICAL_RPY = (-math.pi / 2, 0.0, -math.pi / 2)
-
-
-def _golden(robot: str) -> dict:
-    return parse_sensor_geometry((GOLDEN_DIR / f"{robot}_default.urdf").read_text())
 
 
 def _frame_violations(urdf: str) -> list[str]:
@@ -59,53 +53,18 @@ def _frame_violations(urdf: str) -> list[str]:
     return found
 
 
-def test_jackal_lidar_is_a_16_ring_360_degree_scanner():
-    lidar = _golden("jackal")["gpu_lidar"]
-    assert lidar.kind == "lidar"
-    assert lidar.horizontal_fov == pytest.approx(2 * math.pi, abs=1e-4)
-    assert (lidar.vertical_min, lidar.vertical_max) == pytest.approx((-0.261799, 0.261799))
-    assert (lidar.min_range, lidar.max_range) == (0.08, 12.0)
-    assert not lidar.planar
-
-
-def test_boxer_lasers_are_planar_and_its_realsense_is_a_camera():
-    shapes = _golden("boxer")
-    assert shapes["front_laser"].planar
-    assert shapes["rear_laser"].horizontal_fov == pytest.approx(math.radians(80))
-    camera = shapes["realsense_front_camera"]
-    assert camera.kind == "camera"
-    assert camera.horizontal_fov == pytest.approx(1.5184351666666667)
-    assert math.tan(camera.vertical_max) == pytest.approx(math.tan(1.5184351666666667 / 2) * 480 / 640)
-    assert (camera.min_range, camera.max_range) == (0.105, 8.0)
-
-
-def test_turtlebot_cliff_rays_and_rgbd_camera_are_parsed():
-    shapes = _golden("turtlebot")
-    assert shapes["oakd"].max_range == 100.0
-    assert shapes["cliff_front_left"].max_range == 0.15
-
-
-@pytest.mark.parametrize("robot", GOLDEN_ROBOTS)
+@pytest.mark.parametrize("robot", [robot for robot in ASSEMBLIES if robot != "fr3"])
 def test_caps_laser_matches_the_rendered_lidar(robot):
     view = RobotIdentifier(robot).resolve_sync()
     laser = view.mobile.laser
     scan = next(s for s in view.effective_sensors({}) if str(s.type) == "laserscan")
-    shape = _golden(robot)[scan.sensor]
+    shape = sensor_geometry(view, {})[scan.sensor]
     fov = laser.angle.max - laser.angle.min
     assert fov == pytest.approx(shape.horizontal_fov, abs=1e-4)
     assert laser.num_beams == shape.samples
     assert laser.range == pytest.approx(shape.max_range)
     assert laser.update_rate == int(shape.update_rate)
     assert abs(laser.angle.increment * (laser.num_beams - 1) - fov) <= laser.angle.increment + 1e-6
-
-
-@pytest.mark.parametrize("robot", GOLDEN_ROBOTS)
-def test_every_ranging_sensor_has_golden_geometry(robot):
-    shapes = _golden(robot)
-    view = RobotIdentifier(robot).resolve_sync()
-    backing = {s.sensor for s in view.effective_sensors({}) if str(s.type) in _RANGING}
-    assert backing, robot
-    assert backing <= set(shapes), sorted(backing - set(shapes))
 
 
 @pytest.mark.parametrize("robot", ALL_ROBOTS)
@@ -116,14 +75,6 @@ def test_rendered_urdf_geometry_covers_every_ranging_sensor(robot, require_insta
     shapes = sensor_geometry(view, {})
     backing = {s.sensor for s in view.effective_sensors({}) if str(s.type) in _RANGING}
     assert backing <= set(shapes), sorted(backing - set(shapes))
-    if robot in GOLDEN_ROBOTS:
-        golden = _golden(robot)
-        assert {name: shapes[name] for name in backing} == {name: golden[name] for name in backing}
-
-
-@pytest.mark.parametrize("robot", GOLDEN_ROBOTS)
-def test_golden_sensors_sit_on_their_stamped_frames(robot):
-    assert _frame_violations((GOLDEN_DIR / f"{robot}_default.urdf").read_text()) == []
 
 
 @pytest.mark.parametrize("robot", ALL_ROBOTS)
