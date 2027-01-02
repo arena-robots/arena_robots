@@ -10,7 +10,6 @@
   <xacro:property name="wheel_y" value="0.14" />
   <xacro:property name="caster_radius" value="0.025" />
   <xacro:property name="caster_x" value="0.16" />
-  <xacro:property name="caster_lift" value="0.003" />
   <xacro:property name="head_tilt" value="0.5" />
 
   <material name="temi_white"><color rgba="0.95 0.95 0.95 1.0" /></material>
@@ -183,7 +182,7 @@
     <joint name="${prefix}_caster_joint" type="fixed">
       <parent link="chassis_link" />
       <child link="${prefix}_caster_link" />
-      <origin xyz="${x} 0 ${caster_radius - wheel_radius + caster_lift}" rpy="0 0 0" />
+      <origin xyz="${x} 0 ${caster_radius - wheel_radius}" rpy="0 0 0" />
     </joint>
 
     <gazebo reference="${prefix}_caster_link">

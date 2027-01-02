@@ -231,7 +231,7 @@
   <joint name="front_caster_joint" type="fixed">
     <parent link="chassis_link"/>
     <child link="front_caster_link"/>
-    <origin rpy="0 0 0" xyz="0.16 0 -0.031999999999999994"/>
+    <origin rpy="0 0 0" xyz="0.16 0 -0.034999999999999996"/>
   </joint>
   <gazebo reference="front_caster_link">
     <mu1>0.0</mu1>
@@ -263,7 +263,7 @@
   <joint name="rear_caster_joint" type="fixed">
     <parent link="chassis_link"/>
     <child link="rear_caster_link"/>
-    <origin rpy="0 0 0" xyz="-0.16 0 -0.031999999999999994"/>
+    <origin rpy="0 0 0" xyz="-0.16 0 -0.034999999999999996"/>
   </joint>
   <gazebo reference="rear_caster_link">
     <mu1>0.0</mu1>
