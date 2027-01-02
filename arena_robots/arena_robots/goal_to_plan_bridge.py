@@ -1,14 +1,16 @@
 """Drive `planner_server` from `<ns>/goal_pose`.
 
-`planner_server` only publishes `/plan` as a side effect of the
-`compute_path_to_pose` action. When we run nav2 in `planner_only` mode there is
-no `bt_navigator` calling it, so this node bridges PoseStamped goals to the
-action and re-issues them every `replan_period` of sim time, so `/plan`
+When we run nav2 in `planner_only` mode there is no `bt_navigator` calling the
+`compute_path_to_pose` action, so this node bridges PoseStamped goals to the
+action and re-issues them every `replan_period` of sim time, so `<ns>/plan`
 tracks the robot as it moves. The sim holds at each request until its answer.
+Each plan goes out on `<ns>/plan`, stamped with the sim time of its request.
 A request waits for the odometry and the costmap update due by its sim time and
 starts from that odometry, or where planner_server sees the robot when it is
-missing. The costmap a plan was made on goes out on `<ns>/plan_costmap` with the
-plan's stamp. A request that finds no path sends its sim time on `<ns>/plan_refused`.
+missing. The start goes out unstamped, since `planner_server` would wait for the
+transform of a stamp on the held sim clock. The costmap a plan was made on goes
+out on `<ns>/plan_costmap` with the plan's stamp. A request that finds no path
+sends its sim time on `<ns>/plan_refused`.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from builtin_interfaces.msg import Time as TimeMsg
 from geometry_msgs.msg import PolygonStamped, PoseStamped
 from nav2_msgs.action import ComputePathToPose
 from nav2_msgs.srv import GetCostmap
-from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionClient
 from rclpy.clock import Clock, ClockType
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -130,6 +132,7 @@ class GoalToPlanBridge(TimeNode):
         self.create_subscription(Odometry, "odom", self._on_odometry, QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
         self._costmap_client = self.create_client(GetCostmap, "global_costmap/get_costmap")
         self._costmap_pub = self.create_publisher(OccupancyGrid, "plan_costmap", QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self._plan_pub = self.create_publisher(Path, "plan", 10)
         self._refused_pub = self.create_publisher(TimeMsg, PLAN_REFUSED_TOPIC, QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE))
         self.on_clock(self._on_clock)
         self.create_timer(_WATCH_PERIOD_S, self._watch, clock=self._wall)
@@ -209,7 +212,7 @@ class GoalToPlanBridge(TimeNode):
         odometry = self._odometry.due(self._inputs_at)
         goal.use_start = odometry is not None
         if odometry is not None:
-            goal.start.header = odometry.header
+            goal.start.header.frame_id = odometry.header.frame_id
             goal.start.pose = odometry.pose.pose
         if self._planner_id:
             goal.planner_id = self._planner_id
@@ -268,10 +271,13 @@ class GoalToPlanBridge(TimeNode):
         if not self._gating and self.executor is not None:
             self._gating = True
             self.executor.create_task(self._beat.acquire, self._period, exact=True)
+        stamp = self._inputs_at.to_msg()
+        path = wrapped.result.path
+        path.header.stamp = stamp
+        self._plan_pub.publish(path)
         if not self._costmap_client.service_is_ready():
             self._finish()
             return
-        stamp = wrapped.result.path.header.stamp
         self._costmap_client.call_async(GetCostmap.Request()).add_done_callback(functools.partial(self._on_costmap, request, stamp))
 
     def _send_again(self, request: int) -> None:

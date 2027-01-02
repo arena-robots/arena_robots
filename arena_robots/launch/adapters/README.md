@@ -55,6 +55,8 @@ separate process.
 One container saves 9 processes per robot, which counts most with many envs in one runtime. It costs fault
 isolation: one dying nav2 node stops all nav2 nodes of that robot, and nothing restarts them. The lone
 `planner_server` of `global_planner:=nav2/<kind>` always runs in its own process.
+There `goal_to_plan_bridge` publishes `<ns>/plan`, stamped with the sim time of its request, and the server's
+own copy is on `<ns>/nav2_plan`. With a navigator `planner_server` publishes `<ns>/plan` itself.
 
 Velocity commands run through a chain of stamped topics inside nav2
 (`enable_stamped_cmd_vel` in [`nav2.yaml`](../../config/nav2/nav2.yaml)):

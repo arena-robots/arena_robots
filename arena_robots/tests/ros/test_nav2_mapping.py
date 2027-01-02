@@ -116,6 +116,14 @@ def test_slam_maps_from_the_lidar_and_leaves_the_tf_to_the_simulator():
     assert params["use_scan_matching"] is False
 
 
+@pytest.mark.parametrize(("planner_only", "topic"), [("true", "nav2_plan"), ("false", None)])
+def test_the_plan_topic_is_left_to_the_bridge_without_a_navigator(planner_only: str, topic: str | None):
+    entities, context = _entities("static", planner_only=planner_only)
+    planner = _node(entities, "planner_server")
+    _params(planner, context)
+    assert dict(planner.expanded_remapping_rules or []).get("plan") == topic
+
+
 def _managed(mapping: str, *, planner_only: str = "true", composition: str = "false", sensors: bool = False, train_mode: str = "true") -> list[str]:
     from launch.substitutions import TextSubstitution
     from launch_ros.actions import Node

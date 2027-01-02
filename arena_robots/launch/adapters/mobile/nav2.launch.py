@@ -111,7 +111,7 @@ def generate_launch_description():
 
         is_composed = composition.substitution.perform(context).lower() == 'true'
 
-        planner_server = Server('nav2_planner', 'planner_server')
+        planner_server = Server('nav2_planner', 'planner_server', remappings=(('plan', 'nav2_plan'),) if is_planner_only else ())
         cmd_vel_out = 'cmd_vel_sink' if is_train_mode else 'cmd_vel_monitored'
         monitored = bool(YAMLFileSubstitution(substitutions).perform_load(context)['collision_sources'])
 
