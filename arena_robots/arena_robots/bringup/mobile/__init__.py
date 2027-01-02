@@ -29,6 +29,13 @@ def _load_none() -> type[Bringup]:
     return NoneBringup
 
 
+@BRINGUPS["mobile"].register("direct_flight")
+def _load_direct_flight() -> type[Bringup]:
+    from .direct_flight import DirectFlightBringup
+
+    return DirectFlightBringup
+
+
 @BRINGUPS["mobile"].register("external")
 def _load_external() -> type[Bringup]:
     from .external import ExternalBringup

@@ -1,0 +1,24 @@
+mobile:
+  odom_frame: odom
+  velocity_limits:
+    linear: [-1.0, 1.0]
+    lateral: [-1.0, 1.0]
+    angular: [-1.0, 1.0]
+  acceleration_limits:
+    linear: 2.0
+    lateral: 2.0
+    angular: 3.0
+  planar:
+    velocity: {linear: [-1.0, 1.0], lateral: [-1.0, 1.0], angular: [-1.0, 1.0]}
+    acceleration: {linear: .inf, lateral: .inf, angular: .inf}
+    gain: {linear: 1.0, lateral: 1.0, angular: 1.0}
+    lag: 0.0
+    traction: .inf
+    timeout: 0.5
+drone:
+  altitude: [0.5, 2.5]
+  vertical:
+    velocity: [-1.0, 1.0]
+    acceleration: 2.0
+  direct_flight:
+    gain: 1.0

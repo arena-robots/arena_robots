@@ -9159,6 +9159,32 @@ p3at:
     - 0.0
     - 0.0
     - 0.0
+point_drone:
+  armature_floor: []
+  joints: {}
+  links:
+    base_link:
+      collision:
+      - sphere 0.15
+      inertia:
+      - 0.0045
+      - 0.0045
+      - 0.0045
+      - 0.0
+      - 0.0
+      - 0.0
+      mass: 0.5
+    lidar:
+      mass: 0.0
+  mass: 0.5
+  placements:
+    lidar_joint:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
 rbkairos:
   armature_floor: []
   joints:

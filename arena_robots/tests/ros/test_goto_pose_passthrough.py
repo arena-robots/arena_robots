@@ -71,6 +71,18 @@ class TestGoalWindowHandlerExternal:
         goto_rig.robot_at(buffer, 0.2)
         assert goto_rig.result(handle).result.status == GotoPose.Result.STATUS_SUCCEEDED
 
+    def test_goto_waits_for_height_tolerance(self, goto_rig):
+        from arena_robots_msgs.action import GotoPose
+
+        buffer, _ = self._serve(goto_rig)
+        goto_rig.robot_at(buffer, 0.0, z=1.2)
+        handle = goto_rig.send(z=1.5, pose_tolerance=0.5, height_tolerance=0.1)
+        until(lambda: len(goto_rig.feedback) >= 2, "another poll below the target height")
+        goto_rig.robot_at(buffer, 0.0, z=1.5)
+        result = goto_rig.result(handle).result
+        assert result.status == GotoPose.Result.STATUS_SUCCEEDED
+        assert result.final_pose.pose.position.z == pytest.approx(1.5)
+
     def test_cancel_cancels_the_open_goal(self, goto_rig):
         from action_msgs.msg import GoalStatus
 

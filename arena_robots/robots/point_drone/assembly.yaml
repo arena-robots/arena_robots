@@ -1,0 +1,12 @@
+prefix: ""
+mounts:
+  top:
+    parent: base_link
+    xyz: [0, 0, 0]
+    rpy: [0, 0, 0]
+    accepts: [lidar]
+defaults:
+  lidar:
+    - variant: arena_default
+      mount: top
+      overrides: {min_range: 0.25}

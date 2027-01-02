@@ -78,7 +78,8 @@ Adapters declare `requires: frozenset[str]` via `@BringupMeta.attach(requires=fr
 
 | Section | Shape | Meaning |
 |---|---|---|
-| `mobile` | **flat** (singleton) | drivable chassis (wheeled / tracked / omni) |
+| `mobile` | **flat** (singleton) | mobile platform and planar limits |
+| `drone` | **flat** (singleton) | rest-relative altitude band, vertical velocity and acceleration limits, and `direct_flight` settings |
 | `arm` | **dict** (named instances) | serial manipulator with an IK-solvable tip |
 | `lift` | **dict** (named instances) | prismatic vertical positioner (Ewellix column, torso lift, scissor), commanded by the `direct` lift adapter (`joint`, `controller`, optional `limits`) |
 | `gripper` | **dict** (named instances) | end effector with one actuated joint (`joint`, `controller`, `positions`, `max_effort`, optional `arm`), commanded by the `direct` gripper adapter |
@@ -383,8 +384,9 @@ A value is written once, by its owner. The URDF (after `urdf_patches.yaml`) is t
 | CHAMP gait speeds | `mobile.limits` velocity bounds, the rest of the gait in `champ/gait.yaml` | the CHAMP bringup's `gait_config`, written per instance by `champ.served_champ_files` |
 | CHAMP joint and link maps | the URDF: the four leg chains below the base frame, classified by their hip joint origins | the CHAMP bringup's `joints_map` and `links_map`, written per instance by `champ.served_champ_files` |
 | Footprint and radius (`mobile.footprint`, `mobile.radius`) | the URDF collision geometry | `body.outline`, the convex ground outline of the base with its fixed links and its wheels (steered ones included), of every link at the standing pose of the walking policy for a robot with one, and the circumradius of the effective footprint, provenance `urdf`, overridable per instance, never authored in the `mobile` section (`footprint_padding` stays authored) |
-| Holonomy (`mobile.is_holonomic`) | the drive controller of `control.yaml`, `champ/gait.yaml` and the walking policy, the `mobile` section for a base with none of them | true for a mecanum, swerve or omni drive controller, a CHAMP gait or a walking policy, false for diff drive or a base with `drive: false`, provenance `derived`, overridable per instance |
+| Holonomy (`mobile.is_holonomic`) | the drive controller of `control.yaml`, `champ/gait.yaml` and the walking policy, the `mobile` section for a base with none of them | true for a drone, a mecanum, swerve or omni drive controller, a CHAMP gait or a walking policy, false for diff drive or a base with `drive: false`, provenance `derived`, overridable per instance |
 | Lift range (`lift.<name>.limits`), gripper effort (`gripper.<name>.max_effort`) | the lift or gripper joint's URDF `<limit>` | the direct adapters, authored only where a deliberate value differs from the URDF |
+| Body height (`body.height`) | the rendered URDF | vertical extent used by flight evaluation and the overflight rule |
 | Lidar geometry (`mobile.laser`) | the lidar component's xacro arguments (a bracket on the part) or the URDF | read from the scan sensor of the rendered URDF on the primary lidar (the first `laserscan` sensor), never authored in the `mobile` section |
 | Arm chain links, chain joints and poses (`arm.<mount>.tip_link`, `chain`, `named_poses`, and `base_link` where the SRDF chain starts at the mount) | the SRDF group of the arm's `moveit.planning_group`: its `<chain>` links, its `group_state`s, and the non-fixed URDF joints between those links, provenance `derived`, `base_link`, other poses (`wave_*`) and the workspace stay authored | the arm adapters and task handlers, overridable per instance |
 | Gripper open and close positions (`gripper.<name>.positions`) | the SRDF `open` and `close` group states of the gripper joint, provenance `derived` | the direct gripper adapter |
