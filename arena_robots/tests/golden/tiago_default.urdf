@@ -181,7 +181,7 @@
   <joint name="caster_front_right_1_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_front_right_1_link"/>
-    <origin rpy="0 0 0" xyz="0.1695 -0.102 -0.0305"/>
+    <origin rpy="0 0 0" xyz="0.1695 -0.102 -0.0335"/>
   </joint>
   <joint name="caster_front_right_2_joint" type="fixed">
     <parent link="caster_front_right_1_link"/>
@@ -225,7 +225,7 @@
   <joint name="caster_front_left_1_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_front_left_1_link"/>
-    <origin rpy="0 0 0" xyz="0.1695 0.102 -0.0305"/>
+    <origin rpy="0 0 0" xyz="0.1695 0.102 -0.0335"/>
   </joint>
   <joint name="caster_front_left_2_joint" type="fixed">
     <parent link="caster_front_left_1_link"/>
@@ -269,7 +269,7 @@
   <joint name="caster_back_right_1_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_back_right_1_link"/>
-    <origin rpy="0 0 0" xyz="-0.1735 -0.102 -0.0305"/>
+    <origin rpy="0 0 0" xyz="-0.1735 -0.102 -0.0335"/>
   </joint>
   <joint name="caster_back_right_2_joint" type="fixed">
     <parent link="caster_back_right_1_link"/>
@@ -313,7 +313,7 @@
   <joint name="caster_back_left_1_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_back_left_1_link"/>
-    <origin rpy="0 0 0" xyz="-0.1735 0.102 -0.0305"/>
+    <origin rpy="0 0 0" xyz="-0.1735 0.102 -0.0335"/>
   </joint>
   <joint name="caster_back_left_2_joint" type="fixed">
     <parent link="caster_back_left_1_link"/>
